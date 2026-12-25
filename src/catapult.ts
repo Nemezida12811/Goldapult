@@ -2,8 +2,8 @@ import * as THREE from 'three'
 import {FONT, LETTERS, OPTION_COLORS, fitText, rope as ropeTex, wood} from './textures'
 import {GoldStack} from './gold'
 
-const REST = 0.33 // нахил плеча, коли його тримає мотузка
-const PIVOT_Y = 2.75
+const REST = 0.4 // нахил плеча, коли його тримає мотузка
+const PIVOT_Y = 2.45
 const ARM = 3.6
 const TIP = 4.25
 const RELEASE = -1.25
@@ -72,7 +72,7 @@ export class Catapult extends THREE.Group {
       }
       // А-подібні стійки
       for (const k of [-1, 1]) {
-        const leg = box(0.24, 2.5, 0.24, woodMat, s * 0.95, 1.75, k * 0.62)
+        const leg = box(0.24, 2.2, 0.24, woodMat, s * 0.95, 1.6, k * 0.55)
         leg.rotation.x = -k * 0.5
         this.add(leg)
       }
@@ -132,8 +132,8 @@ export class Catapult extends THREE.Group {
     this.add(this.ropeHeld, this.ropeStub, ring, plate)
 
     // Сокира на стояку поруч із мотузкою
-    const stand = box(0.18, 2.2, 0.18, darkWood, 1.2, 1.1, tip.z)
-    this.axe.position.set(1.2, 2.1, tip.z)
+    const stand = box(0.18, 1.45, 0.18, darkWood, 1.2, 0.72, tip.z)
+    this.axe.position.set(1.2, 1.35, tip.z)
     const handle = box(0.09, 1.55, 0.09, woodMat, 0, 0.7, 0)
     const bladeShape = new THREE.Shape()
     bladeShape.moveTo(0, -0.14)
@@ -148,21 +148,22 @@ export class Catapult extends THREE.Group {
 
     // Вказівник з варіантом відповіді
     const c = document.createElement('canvas')
-    c.width = 640
-    c.height = 400
+    c.width = 1280
+    c.height = 800
     this.signCtx = c.getContext('2d')!
+    this.signCtx.scale(2, 2)
     this.signTex = new THREE.CanvasTexture(c)
     this.signTex.colorSpace = THREE.SRGBColorSpace
-    this.signTex.anisotropy = 8
+    this.signTex.anisotropy = 16
     const sign = new THREE.Group()
-    sign.position.set(0, 5, -2.9)
+    sign.position.set(0, 4.4, -2.9)
     const face = new THREE.Mesh(new THREE.PlaneGeometry(3.3, 2.06), new THREE.MeshStandardMaterial({
       map: this.signTex, roughness: 0.8, emissive: '#ffffff', emissiveMap: this.signTex, emissiveIntensity: 0.5,
     }))
     face.position.z = 0.09
     sign.add(box(3.55, 2.3, 0.15, darkWood), face)
     // Щит стоїть за катапультою, далі, ніж дістає плече
-    for (const s of [-1, 1]) this.add(box(0.16, 5.9, 0.16, darkWood, s * 1.55, 2.95, -3.05))
+    for (const s of [-1, 1]) this.add(box(0.16, 5.3, 0.16, darkWood, s * 1.55, 2.65, -3.05))
     this.add(sign)
 
     this.halo = new THREE.Mesh(
@@ -254,7 +255,7 @@ export class Catapult extends THREE.Group {
     this.t += dt
     // Замах і удар сокирою
     const s = this.t
-    this.axe.rotation.z = s < 0.35 ? -0.45 - Math.sin((s / 0.35) * Math.PI * 0.5) * 0.5 : Math.min(1.95, -0.95 + ((s - 0.35) / 0.13) * 2.9)
+    this.axe.rotation.z = s < 0.35 ? -0.45 - Math.sin((s / 0.35) * Math.PI * 0.5) * 0.5 : Math.min(2.15, -0.95 + ((s - 0.35) / 0.13) * 3.1)
     if (s < 0.46) return
     if (this.ropeHeld.visible) {
       this.ropeHeld.visible = false

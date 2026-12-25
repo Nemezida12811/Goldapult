@@ -1,11 +1,13 @@
 import * as THREE from 'three'
 import {EffectComposer} from 'three/examples/jsm/postprocessing/EffectComposer.js'
 import {OutputPass} from 'three/examples/jsm/postprocessing/OutputPass.js'
+import {ShaderPass} from 'three/examples/jsm/postprocessing/ShaderPass.js'
 import {RenderPass} from 'three/examples/jsm/postprocessing/RenderPass.js'
 import {UnrealBloomPass} from 'three/examples/jsm/postprocessing/UnrealBloomPass.js'
 import {Board} from './board'
 import {Catapult} from './catapult'
 import {FlyingGold, GoldStack, goldMat} from './gold'
+import {SharpenShader} from './sharpen'
 import {Particles} from './particles'
 import {sfx} from './sfx'
 import {World} from './world'
@@ -31,10 +33,12 @@ export class Stage {
   shake = 0
   private composer: EffectComposer
   private bloom: UnrealBloomPass
+  private sharpen: ShaderPass
   private cap = new THREE.Group()
   private capMat = new THREE.MeshStandardMaterial({color: '#e0322f', roughness: 0.28, emissive: '#ff1c10', emissiveIntensity: 0.5})
   private pressed = 0
-  private scale = 1
+  private scale = 1.25
+  private warm = 0
   private frames = 0
   private span = 0
   quality: Quality = 'auto'
@@ -65,8 +69,8 @@ export class Stage {
       scene.add(c)
       return c
     })
-    this.board.position.set(0, 13.2, -28)
-    this.board.rotation.x = 0.1
+    this.board.position.set(0, 15.8, -28)
+    this.board.rotation.x = 0.22
 
     this.vault.position.copy(VAULT).setY(0.36)
     const wood = new THREE.MeshStandardMaterial({color: '#70472d', roughness: 0.8})
@@ -90,37 +94,50 @@ export class Stage {
     const target = new THREE.WebGLRenderTarget(4, 4, {type: THREE.HalfFloatType, samples: 4})
     this.composer = new EffectComposer(this.renderer, target)
     this.composer.addPass(new RenderPass(scene, this.camera))
-    this.bloom = new UnrealBloomPass(new THREE.Vector2(4, 4), 0.42, 0.55, 1.05)
+    this.bloom = new UnrealBloomPass(new THREE.Vector2(4, 4), 0.26, 0.4, 1.1)
     this.composer.addPass(this.bloom)
     this.composer.addPass(new OutputPass())
+    this.sharpen = new ShaderPass(SharpenShader)
+    this.composer.addPass(this.sharpen)
     addEventListener('resize', () => this.resize())
     this.resize()
   }
 
   setQuality(q: Quality) {
     this.quality = q
-    this.scale = q === 'low' ? 0.6 : 1
-    this.effects(q !== 'low')
+    this.scale = q === 'low' ? 0.75 : q === 'high' ? 1.5 : 1.25
+    this.warm = 0
+    this.bloom.enabled = q !== 'low'
+    this.shadows(q === 'low' ? 0 : q === 'high' ? 4096 : 2048)
     this.resize()
   }
-  private effects(on: boolean) {
-    this.bloom.enabled = on
-    if (this.world.sun.castShadow !== on) this.world.sun.castShadow = on
+  private shadows(size: number) {
+    const {sun} = this.world
+    sun.castShadow = size > 0
+    if (size && sun.shadow.mapSize.x !== size) {
+      sun.shadow.mapSize.set(size, size)
+      sun.shadow.map?.dispose()
+      sun.shadow.map = null
+    }
   }
   resize() {
     const w = innerWidth
     const h = innerHeight
-    const ratio = Math.min(devicePixelRatio, 1.75) * this.scale
+    const ratio = Math.min(devicePixelRatio * this.scale, Math.max(2, devicePixelRatio * Math.min(1, this.scale)), 2.5)
     this.renderer.setPixelRatio(ratio)
     this.renderer.setSize(w, h, false)
     this.composer.setPixelRatio(ratio)
     this.composer.setSize(w, h)
+    this.sharpen.uniforms.px.value.set(1 / (w * ratio), 1 / (h * ratio))
     this.camera.aspect = w / h
     // На вузькому екрані ширший кут, щоб влізли всі катапульти
-    this.camera.fov = w < h ? 78 : 58
+    this.camera.fov = w < h ? 82 : 66
     this.camera.updateProjectionMatrix()
   }
-  /** У режимі «Авто» знижує роздільність, а потім ефекти, якщо кадрів замало. */
+  /**
+   * «Авто»: якщо кадрів замало, спершу забираємо надлишкову роздільність і ефекти.
+   * Нижче рідної роздільності екрана опускаємось лише в крайньому разі.
+   */
   private adapt(dt: number) {
     if (this.quality !== 'auto' || dt > 0.5) return
     this.frames++
@@ -128,10 +145,13 @@ export class Stage {
     if (this.span < 2.5) return
     const fps = this.frames / this.span
     this.frames = this.span = 0
-    if (fps < 42 && this.scale > 0.55) {
-      this.scale -= 0.15
-      this.resize()
-    } else if (fps < 30 && this.bloom.enabled) this.effects(false)
+    if (this.warm++ < 1 || fps >= 40) return // перше вікно псує компіляція шейдерів
+    if (this.scale > 1) this.scale = 1
+    else if (this.bloom.enabled) this.bloom.enabled = false
+    else if (this.world.sun.castShadow && fps < 32) this.shadows(0)
+    else if (this.scale > 0.8 && fps < 28) this.scale = 0.8
+    else return
+    this.resize()
   }
 
   press() {

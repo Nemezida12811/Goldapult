@@ -5,6 +5,10 @@ export class Input {
   yaw = 0
   pitch = 0.27
   zoom = 7.5
+  look = 0.1 // нахил погляду від першого лиця, вгору додатний
+  first = true
+  locked = false
+  private canLock = matchMedia('(pointer:fine)').matches
   use = false
   back = false
   jump = false
@@ -12,12 +16,16 @@ export class Input {
   private stick = {x: 0, y: 0}
   private pads = new Set<string>()
 
-  constructor(canvas: HTMLElement, onUse: () => void) {
+  constructor(private canvas: HTMLElement, onUse: () => void, playing: () => boolean) {
     const typing = (e: Event) => e.target instanceof HTMLElement && !!e.target.closest('input,textarea,select')
     addEventListener('keydown', e => {
       if (typing(e) || e.ctrlKey || e.metaKey) return
       if (/^(Arrow|Space)/.test(e.code) && !(e.target instanceof HTMLButtonElement)) e.preventDefault()
       if (e.code === 'KeyE' && !e.repeat) onUse()
+      if (e.code === 'KeyV' && !e.repeat) {
+        this.first = !this.first
+        if (!this.first) this.unlock()
+      }
       this.keys.add(e.code)
     })
     addEventListener('keyup', e => this.keys.delete(e.code))
@@ -28,19 +36,35 @@ export class Input {
     let py = 0
     canvas.addEventListener('pointerdown', e => {
       ;(document.activeElement as HTMLElement | null)?.blur?.()
+      if (this.locked) {
+        // Миша захоплена: ліва кнопка діє, права забирає
+        if (e.button === 0) { this.pads.add('use'); onUse() }
+        if (e.button === 2) this.pads.add('back')
+        return
+      }
+      if (playing() && e.pointerType === 'mouse') this.lock()
       drag = e.pointerId
       px = e.clientX
       py = e.clientY
       canvas.setPointerCapture(e.pointerId)
     })
     canvas.addEventListener('pointermove', e => {
+      if (this.locked) return this.turn(e.movementX * 0.0023, e.movementY * 0.0023)
       if (e.pointerId !== drag) return
-      this.yaw -= (e.clientX - px) * 0.005
-      this.pitch = Math.min(1.1, Math.max(-0.12, this.pitch + (e.clientY - py) * 0.004))
+      this.turn((e.clientX - px) * 0.005, (e.clientY - py) * 0.0045)
       px = e.clientX
       py = e.clientY
     })
-    const end = (e: PointerEvent) => { if (e.pointerId === drag) drag = -1 }
+    const end = (e: PointerEvent) => {
+      if (e.pointerId === drag) drag = -1
+      if (e.pointerType === 'mouse') { this.pads.delete('use'); this.pads.delete('back') }
+    }
+    document.addEventListener('pointerlockchange', () => {
+      this.locked = document.pointerLockElement === canvas
+      if (this.locked) drag = -1
+      else this.pads.clear()
+    })
+    document.addEventListener('pointerlockerror', () => { this.canLock = false })
     canvas.addEventListener('pointerup', end)
     canvas.addEventListener('pointercancel', end)
     canvas.addEventListener('wheel', e => { this.zoom = Math.min(14, Math.max(4, this.zoom + e.deltaY * 0.008)) }, {passive: true})
@@ -71,6 +95,23 @@ export class Input {
       b.addEventListener('pointerdown', e => { b.setPointerCapture(e.pointerId); this.pads.add(k); if (k === 'use') onUse() })
       for (const n of ['pointerup', 'pointercancel'] as const) b.addEventListener(n, () => this.pads.delete(k))
     })
+  }
+
+  private turn(dx: number, dy: number) {
+    this.yaw -= dx
+    this.look = Math.min(1.35, Math.max(-1.35, this.look - dy))
+    this.pitch = Math.min(1.1, Math.max(-0.12, this.pitch + dy))
+  }
+  /** Захопити мишу. Де браузер це забороняє (наприклад, у вбудованому перегляді), лишається перетягування. */
+  lock() {
+    if (!this.first || !this.canLock || this.locked) return
+    try {
+      const r = this.canvas.requestPointerLock() as unknown as Promise<void> | undefined
+      r?.catch?.((e: Error) => { if (e.name !== 'InvalidStateError' && e.name !== 'SecurityError' && e.name !== 'AbortError') this.canLock = false })
+    } catch { this.canLock = false }
+  }
+  unlock() {
+    if (this.locked) document.exitPointerLock()
   }
 
   read() {

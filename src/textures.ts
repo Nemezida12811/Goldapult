@@ -18,15 +18,18 @@ function canvasTexture(size: number, draw: (g: CanvasRenderingContext2D, s: numb
   draw(c.getContext('2d')!, size)
   const t = new THREE.CanvasTexture(c)
   t.wrapS = t.wrapT = THREE.RepeatWrapping
-  t.anisotropy = 8
+  t.anisotropy = 16
   if (color) t.colorSpace = THREE.SRGBColorSpace
   return t
 }
 
 /** Колова кладка з каменю: малюється одразу на весь диск платформи. */
 export function stoneDisc(bump: boolean) {
+  // На телефонах 4096 зайве навантаження на пам'ять
+  const size = matchMedia('(pointer:coarse)').matches ? 2048 : 4096
+  const u = size / 2048
   const rnd = seeded(7)
-  return canvasTexture(2048, (g, s) => {
+  return canvasTexture(size, (g, s) => {
     const m = s / 2
     g.fillStyle = bump ? '#000' : '#2b2630'
     g.fillRect(0, 0, s, s)
@@ -34,10 +37,10 @@ export function stoneDisc(bump: boolean) {
     for (let r = 0; r < rings; r++) {
       const r0 = (r / rings) * m
       const r1 = ((r + 1) / rings) * m
-      const n = Math.max(6, Math.round((r0 + r1) * 0.0215))
+      const n = Math.max(6, Math.round(((r0 + r1) / u) * 0.0215))
       const off = rnd() * 6
       for (let i = 0; i < n; i++) {
-        const pad = 3.5 / Math.max(r1, 60)
+        const pad = (3.5 * u) / Math.max(r1, 60 * u)
         const a0 = off + (i / n) * Math.PI * 2 + pad
         const a1 = off + ((i + 1) / n) * Math.PI * 2 - pad
         const l = rnd()
@@ -46,13 +49,13 @@ export function stoneDisc(bump: boolean) {
           ? `hsl(0 0% ${70 + l * 25}%)`
           : gold ? `hsl(${34 + l * 6} 42% ${43 + l * 9}%)` : `hsl(${258 + l * 30} ${8 + l * 7}% ${44 + l * 14}%)`
         g.beginPath()
-        g.arc(m, m, r1 - 3, a0, a1)
-        g.arc(m, m, r0 + 3, a1, a0, true)
+        g.arc(m, m, r1 - 3 * u, a0, a1)
+        g.arc(m, m, r0 + 3 * u, a1, a0, true)
         g.fill()
       }
     }
     // Зерно й потертості
-    for (let i = 0; i < 26000; i++) {
+    for (let i = 0; i < 26000 * u * u; i++) {
       g.fillStyle = `rgba(${rnd() > 0.5 ? '255,240,220' : '20,10,30'},${rnd() * 0.12})`
       const z = 1 + rnd() * 4
       g.fillRect(rnd() * s, rnd() * s, z, z)
@@ -62,12 +65,14 @@ export function stoneDisc(bump: boolean) {
 
 export function wood() {
   const rnd = seeded(3)
-  return canvasTexture(256, (g, s) => {
+  return canvasTexture(1024, (g, px) => {
+    const s = 256
+    g.scale(px / s, px / s)
     g.fillStyle = '#9a6a3f'
     g.fillRect(0, 0, s, s)
-    for (let i = 0; i < 170; i++) {
+    for (let i = 0; i < 420; i++) {
       g.strokeStyle = `rgba(${rnd() > 0.55 ? '60,30,12' : '225,170,110'},${0.08 + rnd() * 0.22})`
-      g.lineWidth = 0.6 + rnd() * 2.4
+      g.lineWidth = 0.25 + rnd() * 1.6
       const x = rnd() * s
       const k = rnd() * 9
       g.beginPath()
@@ -78,7 +83,9 @@ export function wood() {
 }
 
 export function rope() {
-  return canvasTexture(64, (g, s) => {
+  return canvasTexture(256, (g, px) => {
+    const s = 64
+    g.scale(px / s, px / s)
     g.fillStyle = '#d9b67c'
     g.fillRect(0, 0, s, s)
     g.strokeStyle = '#8a6233'

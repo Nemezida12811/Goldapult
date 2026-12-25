@@ -2,7 +2,7 @@ import * as THREE from 'three'
 import {FONT, PLAYER_COLORS} from './textures'
 import {GoldStack, goldMat} from './gold'
 
-const skins = ['#f2c29b', '#e0a878', '#a86f4a', '#f6d2b3', '#7c4d33', '#efb68c', '#c98e63', '#f4cba6']
+export const skins = ['#f2c29b', '#e0a878', '#a86f4a', '#f6d2b3', '#7c4d33', '#efb68c', '#c98e63', '#f4cba6']
 const std = (color: string, roughness = 0.75) => new THREE.MeshStandardMaterial({color, roughness})
 const mesh = (g: THREE.BufferGeometry, m: THREE.Material, x = 0, y = 0, z = 0) => {
   const o = new THREE.Mesh(g, m)
@@ -10,6 +10,8 @@ const mesh = (g: THREE.BufferGeometry, m: THREE.Material, x = 0, y = 0, z = 0) =
   o.castShadow = true
   return o
 }
+
+const ghost = new THREE.MeshBasicMaterial({colorWrite: false, depthWrite: false})
 
 /** Невеликий чоловічок із простими процедурними анімаціями. Обличчям дивиться в +Z. */
 export class Character extends THREE.Group {
@@ -94,6 +96,14 @@ export class Character extends THREE.Group {
     this.add(this.label)
   }
 
+  /** Від першого лиця власне тіло не видно, але тінь лишається. */
+  setGhost(on: boolean) {
+    this.rig.traverse(o => {
+      if (!(o instanceof THREE.Mesh)) return
+      o.userData.mat ??= o.material
+      o.material = on ? ghost : o.userData.mat
+    })
+  }
   setCarry(n: number) {
     this.held.setCount(n)
   }

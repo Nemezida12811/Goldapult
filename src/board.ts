@@ -4,6 +4,7 @@ import {goldMat} from './gold'
 
 const W = 1536
 const H = 800
+const RES = 1.5 // щільність полотна: літери чіткі й зблизька
 
 export interface BoardView {
   title: string // верхній рядок ліворуч
@@ -24,12 +25,13 @@ export class Board extends THREE.Group {
   constructor() {
     super()
     const c = document.createElement('canvas')
-    c.width = W
-    c.height = H
+    c.width = W * RES
+    c.height = H * RES
     this.g = c.getContext('2d')!
+    this.g.scale(RES, RES)
     this.tex = new THREE.CanvasTexture(c)
     this.tex.colorSpace = THREE.SRGBColorSpace
-    this.tex.anisotropy = 8
+    this.tex.anisotropy = 16
     const w = 19
     const h = (w * H) / W
     const frameMat = new THREE.MeshStandardMaterial({map: wood(), color: '#a5745c', roughness: 0.7})

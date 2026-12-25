@@ -152,10 +152,18 @@ export class World {
     const R = PLATFORM_R
     const map = stoneDisc(false)
     const bump = stoneDisc(true)
-    const top = new THREE.Mesh(
-      new THREE.CircleGeometry(R, 96).rotateX(-Math.PI / 2),
-      new THREE.MeshStandardMaterial({map, bumpMap: bump, bumpScale: 2.2, roughness: 0.72, metalness: 0.05}),
-    )
+    const floor = new THREE.MeshStandardMaterial({map, bumpMap: bump, bumpScale: 2.2, roughness: 0.72, metalness: 0.05})
+    // Дрібне зерно рахується в шейдері: зблизька камінь не розмивається, здалеку зерно згасає
+    floor.onBeforeCompile = s => {
+      s.fragmentShader = s.fragmentShader
+        .replace('#include <common>', `#include <common>\n${NOISE}`)
+        .replace('#include <map_fragment>', `#include <map_fragment>
+          vec2 gp = vMapUv * 32.;
+          float near = 1. - smoothstep(.004, .03, length(fwidth(gp)));
+          float grain = fbm(gp * 14.) * .6 + noise(gp * 95.) * .4;
+          diffuseColor.rgb *= mix(1., .62 + grain * .76, near);`)
+    }
+    const top = new THREE.Mesh(new THREE.CircleGeometry(R, 96).rotateX(-Math.PI / 2), floor)
     top.receiveShadow = true
     const stone = new THREE.MeshStandardMaterial({color: '#8d8093', roughness: 0.85})
     const gold = new THREE.MeshStandardMaterial({color: '#ffb640', roughness: 0.28, metalness: 1})

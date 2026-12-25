@@ -8,6 +8,7 @@ import './style.css'
 import * as THREE from 'three'
 import type {BoardView} from './board'
 import {Character} from './character'
+import {Hands} from './hands'
 import {Input} from './input'
 import {defaultQuestions, parseQuestions, type Question} from './questions'
 import {CARRY_MAX, CUT_FIRST, CUT_STEP, CUT_TOTAL, MAX_PLAYERS, totalGold, type GameState, type Player} from './rules'
@@ -36,7 +37,11 @@ let lastTick = 0
 // ---------- Мій персонаж ----------
 
 const me = {p: new THREE.Vector3(0, 0, 10), vy: 0, yaw: Math.PI}
-const input = new Input($('view'), pressButton)
+const input = new Input($('view'), pressButton, () => !!session && !!state)
+let hands: Hands | null = null
+stage.camera.rotation.order = 'YXZ'
+stage.world.scene.add(stage.camera)
+const EYE = 1.72
 let near: {kind: 'vault'} | {kind: 'button'} | {kind: 'catapult'; i: number} | null = null
 let repeat = 0
 let lastPos = 0
@@ -70,7 +75,8 @@ function moveMe(dt: number) {
   const vz = -input.x * sin - input.y * cos
   me.p.x += vx * 7 * dt
   me.p.z += vz * 7 * dt
-  if (Math.hypot(vx, vz) > 0.1) me.yaw = Math.atan2(vx, vz)
+  if (input.first) me.yaw = input.yaw + Math.PI
+  else if (Math.hypot(vx, vz) > 0.1) me.yaw = Math.atan2(vx, vz)
   if (input.jump && me.p.y <= 0) me.vy = 7
   me.vy -= 19 * dt
   me.p.y = Math.max(0, me.p.y + me.vy * dt)
@@ -141,6 +147,9 @@ function onState(s: GameState) {
       c.position.copy(c.target)
       if (p.id === session.net.selfId) {
         me.p.copy(c.target)
+        hands?.removeFromParent()
+        hands = new Hands(p.color)
+        stage.camera.add(hands)
         c.label.visible = false // власне ім'я лише затуляло б огляд
       }
       chars.set(p.id, c)
@@ -168,6 +177,7 @@ function onState(s: GameState) {
       if (kept) sfx.win()
       else if (p.lost) sfx.lose()
     }
+    if (s.phase === 'end' || s.phase === 'lobby') input.unlock() // потрібен курсор для панелей
     if (s.phase === 'end') s.players.filter(x => totalGold(x) > 0).forEach(x => chars.get(x.id)?.celebrate())
   }
   renderPanels()
@@ -436,6 +446,7 @@ custom.oninput = readCustom
 readCustom()
 
 $('start').onclick = () => {
+  input.lock()
   const own = readCustom()
   session?.start(own.length ? own : defaultQuestions, {
     rounds: +$<HTMLSelectElement>('rounds').value,
@@ -471,6 +482,7 @@ if (linked) {
 const look = new THREE.Vector3(0, 4, -8)
 const eye = new THREE.Vector3()
 let lastSec = -1
+let bob = 0
 
 function update(dt: number, now: number) {
   const time = now / 1000
@@ -489,6 +501,7 @@ function update(dt: number, now: number) {
     }
     for (const [id, c] of chars) {
       if (id !== session.net.selfId) c.follow(dt)
+      else c.setGhost(input.first)
       c.update(dt, time)
     }
     if (now - lastPos > 66) {
@@ -499,7 +512,9 @@ function update(dt: number, now: number) {
     const s = secondsLeft()
     if (state.phase === 'question' && s <= 5 && s !== lastSec) sfx.tick()
     lastSec = s
-    // Камера за спиною, дивиться трохи вище голови, щоб було видно табло
+    hands!.visible = input.first
+    hands!.update(dt, mine?.speed ?? 0, myPlayer()?.carry ?? 0)
+    // Вид зі спини (клавіша V): дивиться трохи вище голови, щоб було видно табло
     const ch = Math.cos(input.pitch) * input.zoom
     eye.set(me.p.x + Math.sin(input.yaw) * ch, 2.2 + me.p.y * 0.4 + Math.sin(input.pitch) * input.zoom, me.p.z + Math.cos(input.yaw) * ch)
     look.set(me.p.x - Math.sin(input.yaw) * 6, 3.7 + me.p.y * 0.4, me.p.z - Math.cos(input.yaw) * 6)
@@ -510,8 +525,16 @@ function update(dt: number, now: number) {
     look.set(innerWidth > 760 ? -5 * Math.cos(a) : 0, 5, -6)
     stage.catapults.forEach(c => c.setSign('', 0, 'idle'))
   }
-  stage.camera.position.lerp(eye, 1 - Math.exp(-13 * dt))
-  stage.camera.lookAt(look)
+  if (session && state && input.first) {
+    const run = Math.min(1, (chars.get(session.net.selfId)?.speed ?? 0) / 6)
+    bob += dt * run * 11
+    stage.camera.position.set(me.p.x, me.p.y + EYE + Math.sin(bob) * 0.028 * run, me.p.z)
+    stage.camera.rotation.set(input.look, input.yaw, 0)
+  } else {
+    stage.camera.position.lerp(eye, 1 - Math.exp(-13 * dt))
+    stage.camera.lookAt(look)
+  }
+  $('dot').hidden = !input.locked
   stage.update(dt, time, state?.phase === 'cut')
   stage.board.draw(boardView())
   updateHud(now)
