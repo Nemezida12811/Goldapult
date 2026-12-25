@@ -64,6 +64,7 @@ export class Hands extends THREE.Group {
 
   /** Замах: що довше тримаєш кидок, то далі руки відведені назад. */
   charge = 0
+  down = 0
 
   kick() {
     this.kickT = KICK_LEN
@@ -87,6 +88,6 @@ export class Hands extends THREE.Group {
       a.position.set(s * THREE.MathUtils.lerp(0.36, 0.12, k), THREE.MathUtils.lerp(-0.42 + swing * 0.03, -0.4, k), THREE.MathUtils.lerp(-0.62 - swing * 0.1, -0.66, k))
       a.rotation.set(THREE.MathUtils.lerp(0.12, 0.02, k), s * THREE.MathUtils.lerp(0.16, 0.42, k), s * THREE.MathUtils.lerp(-0.2, 0.15, k))
     })
-    this.hold.position.set(Math.cos(this.phase * 0.5) * 0.012 * run, Math.abs(Math.sin(this.phase * 0.5)) * 0.018 * run - Math.sin(this.grab * Math.PI) * 0.035 + this.charge * 0.03, this.charge * 0.14)
+    this.hold.position.set(Math.cos(this.phase * 0.5) * 0.012 * run, Math.abs(Math.sin(this.phase * 0.5)) * 0.018 * run - Math.sin(this.grab * Math.PI) * 0.035 + this.charge * 0.03 - this.down * 0.6, this.charge * 0.14)
   }
 }

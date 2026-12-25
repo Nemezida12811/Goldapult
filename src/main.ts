@@ -7,13 +7,13 @@ import '@fontsource/unbounded/latin-700.css'
 import './style.css'
 import * as THREE from 'three'
 import type {BoardView} from './board'
-import {Character} from './character'
+import {Character, DOWN_HIT, DOWN_LEN, lying} from './character'
 import {Hands} from './hands'
 import {Input} from './input'
 import {defaultQuestions, parseQuestions, type Question} from './questions'
 import {CUT_FIRST, CUT_STEP, CUT_TOTAL, KICK_PAUSE, MAX_PLAYERS, type GameState, type Kick, type Player} from './rules'
 import {Session, type Pos} from './session'
-import {sfx, sound, unlockAudio} from './sfx'
+import {setSound, sfx, sound, unlockAudio, type Place} from './sfx'
 import {BRAZIERS, BUTTON, EDGE_R, GRAVITY, VAULT, throwSpeed, toLocal, toWorld, type P3} from './layout'
 import {Stage, type Quality} from './stage'
 import {PLAYER_COLORS} from './textures'
@@ -58,7 +58,7 @@ const myPlayer = () => state?.players.find(p => p.id === session?.net.selfId)
 const laid = (s: GameState) => s.counts.reduce((a, b) => a + b, 0)
 
 function pressButton() {
-  if (atButton && !target && state?.phase === 'question') {
+  if (atButton && !target && stun <= 0 && state?.phase === 'question') {
     session?.act({t: 'press'})
     stage.press()
   }
@@ -75,20 +75,54 @@ function kick() {
   setTimeout(() => session?.act({t: 'kick', d: {x: -Math.sin(input.yaw), y: 0, z: -Math.cos(input.yaw)}}), 170)
 }
 
+/** Гучність і сторона звуку відносно камери. */
+function heard(p: P3): Place {
+  const c = stage.camera
+  const dx = p.x - c.position.x
+  const dz = p.z - c.position.z
+  const d = Math.hypot(dx, p.y - c.position.y, dz)
+  const right = dx * Math.cos(input.yaw) - dz * Math.sin(input.yaw)
+  return {near: 1 / (1 + (d / 9) ** 2), pan: d > 0.6 ? (right / d) * 0.7 : 0}
+}
+const HERE: Place = {near: 1, pan: 0}
+
+/** Крик того, хто полетів із платформи. Чують усі. */
+const airborne = new Set<string>()
+const moans = new Map<string, () => void>()
+function watchFalls() {
+  for (const [id, c] of chars) {
+    if (c.position.y > -0.6) airborne.delete(id)
+    else if (!airborne.has(id)) {
+      airborne.add(id)
+      moans.get(id)?.()
+      sfx.fall(id === session?.net.selfId ? HERE : heard({x: c.position.x, y: 0, z: c.position.z}))
+    }
+  }
+}
+
 function onKick(k: Kick) {
   const mine = session?.net.selfId
   if (k.by !== mine) chars.get(k.by)?.kick()
-  if (k.hit || k.gold) sfx.kick()
+  const kicker = chars.get(k.by)
+  if ((k.hit || k.gold) && kicker) sfx.kick(k.by === mine || k.hit === mine ? HERE : heard(kicker.position))
   if (!k.hit) return
   const c = chars.get(k.hit)
-  c?.hurt()
-  if (c) stage.puff(c.position)
+  if (c) {
+    const id = k.hit
+    c.hurt(k.x, k.z)
+    stage.puff(c.position)
+    setTimeout(() => {
+      if (chars.get(id) !== c || c.position.y < -0.3 || Math.hypot(c.position.x, c.position.z) > EDGE_R) return // полетів із платформи, там свій крик
+      moans.get(id)?.()
+      moans.set(id, sfx.down(id === mine ? HERE : heard(c.position)))
+    }, DOWN_HIT * 1000)
+  }
   if (k.hit !== mine || falling) return
   push.x = k.x * 6.5
   push.z = k.z * 6.5
   me.vy = 4.6
   me.p.y = Math.max(me.p.y, 0.02)
-  stun = 0.65
+  stun = DOWN_LEN
   charge = -1
   stage.shake = 0.5
   say(myPlayer()?.carry ? 'Пінок! Золото розсипалось' : 'Пінок!', 1300)
@@ -111,7 +145,7 @@ function moveMe(dt: number) {
   const vx = input.x * cos - input.y * sin
   const vz = -input.x * sin - input.y * cos
   stun = Math.max(0, stun - dt)
-  const grip = stun > 0 ? 0.15 : 1
+  const grip = stun > 0 ? 0 : 1
   me.p.x += (vx * 7 * grip + push.x) * dt
   me.p.z += (vz * 7 * grip + push.z) * dt
   const drag = Math.exp(-(me.p.y > 0 ? 0.6 : 9) * dt)
@@ -121,7 +155,7 @@ function moveMe(dt: number) {
   else if (Math.hypot(vx, vz) > 0.1) me.yaw = Math.atan2(vx, vz)
   const r = Math.hypot(me.p.x, me.p.z)
   const ground = r <= EDGE_R && me.p.y > -0.6
-  if (ground && input.jump && me.p.y <= 0) me.vy = 7
+  if (ground && stun <= 0 && input.jump && me.p.y <= 0) me.vy = 7
   me.vy -= 19 * dt
   me.p.y += me.vy * dt
   if (ground && me.p.y <= 0) {
@@ -133,10 +167,10 @@ function moveMe(dt: number) {
     if (r < EDGE_R + 0.5) { me.p.x *= (EDGE_R + 0.5) / r; me.p.z *= (EDGE_R + 0.5) / r }
     if (!falling) {
       falling = true
-      sfx.fall()
+      stun = 0
       say(myPlayer()?.carry ? 'Ти впав, золото з рук пропало' : 'Ти впав', 2600)
     }
-    if (me.p.y < -20) {
+    if (me.p.y < -27) {
       falling = false
       me.vy = push.x = push.z = 0
       me.p.set((Math.random() - 0.5) * 4, 4, 11)
@@ -179,7 +213,7 @@ const REACH = 3.4
 function findTarget() {
   target = 0
   atButton = Math.hypot(me.p.x - BUTTON.x, me.p.z - BUTTON.z) < 2.1 && me.p.y > -1
-  if (state?.phase !== 'question' || falling || (myPlayer()?.carry ?? 0) >= CARRY_MAX) return
+  if (state?.phase !== 'question' || falling || stun > 0 || (myPlayer()?.carry ?? 0) >= CARRY_MAX) return
   // Зі спини промінь іде від камери, але дотягнутися має сам персонаж
   const from = input.first ? eyePos : stage.camera.position
   const hit = stage.gold.pick(from, aimDir, REACH + from.distanceTo(eyePos))
@@ -190,7 +224,7 @@ function findTarget() {
 function interact(dt: number) {
   repeat -= dt
   const p = myPlayer()
-  const can = !!p && state?.phase === 'question' && !falling
+  const can = !!p && state?.phase === 'question' && !falling && stun <= 0
   if (can && input.use && target && repeat <= 0) {
     session!.act({t: 'grab', id: target})
     asked.set(target, performance.now() + 500)
@@ -275,6 +309,9 @@ function onState(s: GameState) {
 function removeChar(id: string) {
   const c = chars.get(id)
   if (!c) return
+  moans.get(id)?.()
+  moans.delete(id)
+  airborne.delete(id)
   c.removeFromParent()
   c.dispose()
   chars.delete(id)
@@ -541,7 +578,7 @@ $('again').onclick = () => session?.toLobby()
 const mute = () => ($('mute').textContent = sound.on ? 'Звук: так' : 'Звук: ні')
 sound.on = store.get('sound') !== 'off'
 mute()
-$('mute').onclick = () => { sound.on = !sound.on; store.set('sound', sound.on ? 'on' : 'off'); mute() }
+$('mute').onclick = () => { setSound(!sound.on); store.set('sound', sound.on ? 'on' : 'off'); mute() }
 
 const quality = $<HTMLSelectElement>('quality')
 quality.value = store.get('quality') ?? 'auto'
@@ -592,6 +629,7 @@ function update(dt: number, now: number) {
       lastPos = now
       session.sendPos([me.p.x, me.p.y, me.p.z, me.yaw])
     }
+    watchFalls()
     syncCatapults()
     const s = secondsLeft()
     if (state.phase === 'question' && s <= 5 && s !== lastSec) sfx.tick()
@@ -611,8 +649,11 @@ function update(dt: number, now: number) {
   if (session && state && input.first) {
     const run = Math.min(1, (chars.get(session.net.selfId)?.speed ?? 0) / 6)
     bob += dt * run * 11
-    stage.camera.position.set(me.p.x, me.p.y + EYE + Math.sin(bob) * 0.028 * run, me.p.z)
-    stage.camera.rotation.set(input.look, input.yaw, 0)
+    // Лежачи, бачимо світ від підлоги й набік
+    const low = stun > 0 ? lying(DOWN_LEN - stun) : 0
+    if (hands) hands.down = low
+    stage.camera.position.set(me.p.x, me.p.y + EYE - low * 1.32 + Math.sin(bob) * 0.028 * run, me.p.z)
+    stage.camera.rotation.set(input.look + low * 0.12, input.yaw, low * 1.05)
   } else if (session && state) {
     stage.camera.position.lerp(eye, 1 - Math.exp(-22 * dt))
     stage.camera.rotation.set(input.look, input.yaw, 0)

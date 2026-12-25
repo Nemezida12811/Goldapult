@@ -12,6 +12,16 @@ const mesh = (g: THREE.BufferGeometry, m: THREE.Material, x = 0, y = 0, z = 0) =
 }
 
 export const KICK_LEN = 0.54
+/** Скільки вдарений лежить разом із падінням і вставанням, секунд. */
+export const DOWN_LEN = 2.5
+export const DOWN_HIT = 0.42 // коли торкається підлоги
+/** 0 — стоїть, 1 — лежить. t: секунди від удару. */
+export function lying(t: number) {
+  if (t < 0 || t >= DOWN_LEN) return 0
+  const smooth = (x: number) => x * x * (3 - 2 * x)
+  if (t < DOWN_HIT) return smooth(t / DOWN_HIT)
+  return 1 - smooth(Math.max(0, (t - (DOWN_LEN - 0.5)) / 0.5))
+}
 /** Кут ноги під час удару: замах назад, різкий мах уперед, повернення. */
 export function kickAngle(t: number) {
   if (t < 0.13) return -0.85 * Math.sin((t / 0.13) * Math.PI * 0.5)
@@ -39,6 +49,7 @@ export class Character extends THREE.Group {
   private cheer = 0
   private kickT = 0
   private hitT = 0
+  private fallSide = -1 // 1 — долілиць, -1 — на спину
   readonly label: THREE.Sprite
 
   constructor(name: string, colorIndex: number) {
@@ -109,9 +120,10 @@ export class Character extends THREE.Group {
   kick() {
     this.kickT = KICK_LEN
   }
-  /** Отримав пінка: тіло відкидає й поволі випрямляє. */
-  hurt() {
-    this.hitT = 0.7
+  /** Отримав пінка: падає в бік удару, лежить і встає. */
+  hurt(x: number, z: number) {
+    this.hitT = DOWN_LEN
+    this.fallSide = x * Math.sin(this.rotation.y) + z * Math.cos(this.rotation.y) > 0 ? 1 : -1
   }
   /** Від першого лиця власне тіло не видно, але тінь лишається. */
   setGhost(on: boolean) {
@@ -155,8 +167,11 @@ export class Character extends THREE.Group {
       this.legs[1].rotation.x = -swing
     }
     this.hitT = Math.max(0, this.hitT - dt)
-    const fall = Math.sin(Math.min(1, this.hitT / 0.7) * Math.PI)
-    this.rig.rotation.x = -fall * 0.75
+    const fall = lying(DOWN_LEN - this.hitT)
+    this.rig.rotation.x = this.fallSide * fall * Math.PI * 0.5
+    this.rig.position.y += fall * 0.36
+    this.label.position.y = 2.65 - fall * 1.4
+    if (fall > 0.9) this.legs.forEach((l, i) => (l.rotation.x = Math.sin(time * 9 + i * 2) * 0.13)) // дриґає ногами
     this.carryK += ((this.held.count > 0 ? 1 : 0) - this.carryK) * Math.min(1, dt * 12)
     const c = this.carryK
     this.arms.forEach((a, i) => {

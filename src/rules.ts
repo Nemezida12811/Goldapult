@@ -68,7 +68,7 @@ export const CUT_SNAP = 480 // замах сокири
 export const CUT_TOTAL = CUT_FIRST + CUT_STEP * 2 + 2800
 export const RESULT_TIME = 6000
 export const KICK_PAUSE = 550
-const SAFE_AFTER_HIT = 1300 // щоб гравця не можна було буцати без упину
+const SAFE_AFTER_HIT = 3500 // встигнути підвестися й відійти, щоб гравця не можна було буцати без упину
 
 /** Хід гри. Працює лише в браузері хоста, золото спільне для всіх. */
 export class Game {
