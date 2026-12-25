@@ -1,0 +1,25 @@
+{
+  "name": "zoloti-katapulty",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "3D-вікторина з катапультами: P2P-мультиплеєр у браузері",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@fontsource/rubik": "^5.3.1",
+    "@fontsource/unbounded": "^5.3.1",
+    "three": "^0.188.0",
+    "trystero": "^0.27.0"
+  },
+  "devDependencies": {
+    "@types/three": "^0.188.0",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6",
+    "vitest": "^5.1.2"
+  }
+}

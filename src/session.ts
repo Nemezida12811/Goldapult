@@ -1,0 +1,103 @@
+import {connect, offline, type MsgType, type Net} from './net'
+import type {Question} from './questions'
+import {Game, type Action, type GameState, type Settings} from './rules'
+
+export type Pos = [number, number, number, number] // x, y, z, поворот
+
+interface Events {
+  state(s: GameState): void
+  pos(id: string, p: Pos): void
+  gone(id: string): void
+  hostLost(): void
+  full(): void
+  error(text: string): void
+}
+
+/**
+ * Одна кімната. Хост рахує гру й розсилає стан, решта надсилає лише дії.
+ * Позиції персонажів кожен розсилає сам, вони ні на що в правилах не впливають.
+ */
+export class Session {
+  net!: Net
+  hostId: string | null = null
+  private game: Game | null = null
+  private timer = 0
+  private lastState = 0
+  private lastHello = 0
+  private gotState = false
+
+  private constructor(private name: string, private on: Events) {}
+
+  static async open(mode: 'host' | 'guest' | 'solo', code: string, name: string, on: Events) {
+    const s = new Session(name, on)
+    s.net = mode === 'solo' ? offline() : await connect(code, {
+      onMessage: (t, d, from) => s.receive(t, d, from),
+      onJoin: id => { if (!s.game) s.net?.send('hello', name, id) },
+      onLeave: id => s.left(id),
+      onError: text => on.error(text),
+    })
+    if (mode !== 'guest') {
+      s.game = new Game()
+      s.hostId = s.net.selfId
+      s.game.join(s.net.selfId, name)
+    }
+    // setInterval, а не кадри: хост має рахувати час і у фоновій вкладці
+    s.timer = window.setInterval(() => s.tick(), 50)
+    s.tick()
+    return s
+  }
+
+  get isHost() { return !!this.game }
+  get connected() { return this.isHost || this.gotState }
+
+  act(a: Action) {
+    if (this.game) this.game.action(this.net.selfId, a)
+    else if (this.hostId) this.net.send('act', a, this.hostId)
+  }
+  start(q: Question[], s: Settings) { this.game?.start(q, s) }
+  toLobby() { this.game?.toLobby() }
+  sendPos(p: Pos) { this.net.send('pos', p.map(v => Math.round(v * 100) / 100)) }
+  close() {
+    clearInterval(this.timer)
+    this.net.leave()
+  }
+
+  private tick() {
+    const now = performance.now()
+    if (this.game) {
+      this.game.tick()
+      if (!this.game.dirty && now - this.lastState < 1000) return
+      this.game.dirty = false
+      this.lastState = now
+      const s = this.game.snapshot()
+      this.net.send('state', s)
+      this.on.state(s)
+    } else if (!this.gotState && now - this.lastHello > 2000) {
+      this.lastHello = now
+      this.net.send('hello', this.name)
+    }
+  }
+
+  private left(id: string) {
+    this.game?.leave(id)
+    this.on.gone(id)
+    if (!this.game && id === this.hostId) {
+      this.hostId = null
+      this.gotState = false // якщо хост перезавантажить сторінку, привітаємось знову
+      this.on.hostLost()
+    }
+  }
+
+  private receive(type: MsgType, data: any, from: string) {
+    if (type === 'pos') {
+      if (Array.isArray(data) && data.length === 4 && data.every(Number.isFinite)) this.on.pos(from, data as Pos)
+    } else if (this.game) {
+      if (type === 'hello' && !this.game.join(from, data)) this.net.send('full', 0, from)
+      else if (type === 'act') this.game.action(from, data)
+    } else if (type === 'state' && (!this.hostId || this.hostId === from) && Array.isArray(data?.players)) {
+      this.hostId = from
+      if (data.players.some((p: {id: string}) => p.id === this.net.selfId)) this.gotState = true
+      this.on.state(data as GameState)
+    } else if (type === 'full') this.on.full()
+  }
+}

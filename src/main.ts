@@ -1,0 +1,540 @@
+import '@fontsource/rubik/cyrillic-500.css'
+import '@fontsource/rubik/latin-500.css'
+import '@fontsource/rubik/cyrillic-700.css'
+import '@fontsource/rubik/latin-700.css'
+import '@fontsource/unbounded/cyrillic-700.css'
+import '@fontsource/unbounded/latin-700.css'
+import './style.css'
+import * as THREE from 'three'
+import type {BoardView} from './board'
+import {Character} from './character'
+import {Input} from './input'
+import {defaultQuestions, parseQuestions, type Question} from './questions'
+import {CARRY_MAX, CUT_FIRST, CUT_STEP, CUT_TOTAL, MAX_PLAYERS, totalGold, type GameState, type Player} from './rules'
+import {Session, type Pos} from './session'
+import {sfx, sound, unlockAudio} from './sfx'
+import {BUTTON, Stage, VAULT, type Quality} from './stage'
+import {LETTERS, PLAYER_COLORS} from './textures'
+import {BRAZIERS, PLATFORM_R} from './world'
+
+const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T
+const store = {
+  get: (k: string) => { try { return localStorage.getItem(`zk-${k}`) } catch { return null } },
+  set: (k: string, v: string) => { try { localStorage.setItem(`zk-${k}`, v) } catch { /* приватний режим */ } },
+}
+
+await Promise.all(['700 20px Unbounded', '500 20px Rubik'].flatMap(f => [document.fonts.load(f, 'Аб'), document.fonts.load(f, 'Ab')])).catch(() => {})
+
+const stage = new Stage($<HTMLCanvasElement>('view'))
+const chars = new Map<string, Character>()
+let session: Session | null = null
+let state: GameState | null = null
+let endsAt = 0 // локальний час кінця фази
+let revealed = false
+let lastTick = 0
+
+// ---------- Мій персонаж ----------
+
+const me = {p: new THREE.Vector3(0, 0, 10), vy: 0, yaw: Math.PI}
+const input = new Input($('view'), pressButton)
+let near: {kind: 'vault'} | {kind: 'button'} | {kind: 'catapult'; i: number} | null = null
+let repeat = 0
+let lastPos = 0
+
+const myPlayer = () => state?.players.find(p => p.id === session?.net.selfId)
+const bets = (p: Player) => p.bets.reduce((a, b) => a + b, 0)
+
+function pressButton() {
+  if (near?.kind === 'button' && state?.phase === 'question' && totalGold(myPlayer()!) > 0) {
+    session?.act({t: 'press'})
+    stage.press()
+  }
+}
+
+function pushOut(c: THREE.Vector3, r: number) {
+  const dx = me.p.x - c.x
+  const dz = me.p.z - c.z
+  const d = Math.hypot(dx, dz)
+  if (d < r && d > 0.001) {
+    me.p.x = c.x + (dx / d) * r
+    me.p.z = c.z + (dz / d) * r
+  }
+}
+
+const tmp = new THREE.Vector3()
+function moveMe(dt: number) {
+  input.read()
+  const sin = Math.sin(input.yaw)
+  const cos = Math.cos(input.yaw)
+  const vx = input.x * cos - input.y * sin
+  const vz = -input.x * sin - input.y * cos
+  me.p.x += vx * 7 * dt
+  me.p.z += vz * 7 * dt
+  if (Math.hypot(vx, vz) > 0.1) me.yaw = Math.atan2(vx, vz)
+  if (input.jump && me.p.y <= 0) me.vy = 7
+  me.vy -= 19 * dt
+  me.p.y = Math.max(0, me.p.y + me.vy * dt)
+  if (me.p.y === 0) me.vy = Math.max(0, me.vy)
+
+  pushOut(VAULT, 1.75)
+  pushOut(BUTTON, 1.25)
+  BRAZIERS.forEach(b => pushOut(b, 0.75))
+  for (const c of stage.catapults) {
+    // Прямокутник катапульти в її власних координатах
+    const l = c.worldToLocal(tmp.copy(me.p))
+    const hx = 2
+    const [z0, z1] = [-3.6, 4.95]
+    if (Math.abs(l.x) < hx && l.z > z0 && l.z < z1) {
+      const side = hx - Math.abs(l.x)
+      if (side < z1 - l.z && side < l.z - z0) l.x = Math.sign(l.x || 1) * hx
+      else l.z = z1 - l.z < l.z - z0 ? z1 : z0
+      const y = me.p.y
+      me.p.copy(c.localToWorld(l)).setY(y)
+    }
+  }
+  const r = Math.hypot(me.p.x, me.p.z)
+  const max = PLATFORM_R - 0.45
+  if (r > max) { me.p.x *= max / r; me.p.z *= max / r }
+}
+
+function findNear() {
+  near = null
+  let best = 2.6
+  const check = (p: THREE.Vector3, limit: number, n: NonNullable<typeof near>) => {
+    const d = Math.hypot(me.p.x - p.x, me.p.z - p.z)
+    if (d < limit && d < best) { best = d; near = n }
+  }
+  check(BUTTON, 2.1, {kind: 'button'})
+  check(VAULT, 2.6, {kind: 'vault'})
+  stage.catapults.forEach((c, i) => check(c.spot, 2.6, {kind: 'catapult', i}))
+}
+
+/** Поки дія затиснута, злитки перекладаються по одному. */
+function interact(dt: number) {
+  repeat -= dt
+  const p = myPlayer()
+  if (!p || state?.phase !== 'question' || repeat > 0) return
+  if (near?.kind === 'vault' && input.use && p.gold > 0 && p.carry < CARRY_MAX) session!.act({t: 'take'})
+  else if (near?.kind === 'catapult' && input.use && p.carry > 0) session!.act({t: 'put', c: near.i})
+  else if (near?.kind === 'catapult' && input.back && p.bets[near.i] > 0 && p.carry < CARRY_MAX) session!.act({t: 'back', c: near.i})
+  else return
+  repeat = 0.12
+}
+
+// ---------- Стан від хоста ----------
+
+function onState(s: GameState) {
+  const prev = state
+  const before = myPlayer()
+  state = s
+  endsAt = performance.now() + s.left
+  if (!session) return
+
+  const ids = new Set(s.players.map(p => p.id))
+  for (const p of s.players) {
+    let c = chars.get(p.id)
+    if (!c) {
+      c = new Character(p.name, p.color)
+      const n = p.color - 3.5
+      c.target.set(n * 1.3, 0, 10.5)
+      c.targetYaw = c.rotation.y = Math.PI
+      c.position.copy(c.target)
+      if (p.id === session.net.selfId) {
+        me.p.copy(c.target)
+        c.label.visible = false // власне ім'я лише затуляло б огляд
+      }
+      chars.set(p.id, c)
+      stage.world.scene.add(c)
+    }
+    c.setCarry(p.carry)
+  }
+  for (const id of [...chars.keys()]) if (!ids.has(id)) removeChar(id)
+
+  const p = myPlayer()
+  if (p && before && (p.carry !== before.carry || bets(p) !== bets(before)) && s.phase === 'question') sfx.clink()
+  stage.vault.setCount(p?.gold ?? 0)
+
+  if (prev?.phase !== s.phase || prev.round !== s.round) {
+    if (s.phase === 'question' || s.phase === 'lobby') {
+      revealed = false
+      stage.catapults.forEach(c => c.reset())
+    }
+    if (s.phase === 'question') { sfx.round(); say(`Раунд ${s.round}`, 1600) }
+    if (s.phase === 'cut') say('Ріжемо мотузки!', 1800)
+    if (s.phase === 'result' && p) {
+      const kept = bets(p)
+      if (kept || p.lost) say(kept ? `Збережено злитків: ${kept}` : 'Усе твоє золото полетіло', 3600)
+      if (kept) chars.get(p.id)?.celebrate()
+      if (kept) sfx.win()
+      else if (p.lost) sfx.lose()
+    }
+    if (s.phase === 'end') s.players.filter(x => totalGold(x) > 0).forEach(x => chars.get(x.id)?.celebrate())
+  }
+  renderPanels()
+}
+
+function removeChar(id: string) {
+  const c = chars.get(id)
+  if (!c) return
+  c.removeFromParent()
+  c.dispose()
+  chars.delete(id)
+}
+
+/** Що вже розрізано, залежить лише від часу фази, тому в усіх збігається. */
+function cutIndexes(): Set<number> {
+  const done = new Set<number>()
+  if (!state || state.correct === null) return done
+  const t = state.phase === 'cut' ? CUT_TOTAL - (endsAt - performance.now()) : Infinity
+  state.order.forEach((c, k) => { if (t > CUT_FIRST + k * CUT_STEP) done.add(c) })
+  return done
+}
+
+function syncCatapults() {
+  if (!state) return
+  const cut = cutIndexes()
+  const elapsed = state.phase === 'cut' ? CUT_TOTAL - (endsAt - performance.now()) : Infinity
+  const show = state.correct !== null && elapsed > CUT_FIRST + CUT_STEP * 2 + 1100
+  if (show && !revealed) {
+    revealed = true
+    stage.catapults[state.correct!].won = true
+    stage.celebrate(state.correct!)
+  }
+  stage.catapults.forEach((c, i) => {
+    if (cut.has(i)) c.cut()
+    const count = state!.players.reduce((a, p) => a + p.bets[i], 0)
+    if (!c.isCut) c.gold.setCount(count)
+    c.setSign(state!.options[i] ?? '', c.isCut ? 0 : count, c.isCut ? 'wrong' : c.won ? 'right' : 'idle')
+  })
+  if (state.phase === 'cut' && elapsed > 600) {
+    const beat = Math.floor(elapsed / 420)
+    if (beat !== lastTick && !revealed) { lastTick = beat; sfx.drum() }
+  }
+}
+
+// ---------- Табло та HUD ----------
+
+const secondsLeft = () => Math.max(0, Math.ceil((endsAt - performance.now()) / 1000))
+
+function boardView(): BoardView {
+  const blank = {options: [], states: [], timer: '', urgent: false}
+  if (!session) return {...blank, title: 'Вікторина на золото', text: 'Золоті катапульти'}
+  if (!state || state.phase === 'lobby') return {...blank, title: 'Кімната', text: 'Гра ось-ось почнеться'}
+  if (state.phase === 'end') {
+    const top = [...state.players].sort((a, b) => totalGold(b) - totalGold(a))[0]
+    return {...blank, title: 'Кінець гри', text: top && totalGold(top) ? `Перемога: ${top.name}` : 'Золота не лишилося ні в кого'}
+  }
+  const t = secondsLeft()
+  return {
+    title: `Раунд ${state.round} з ${state.rounds}`,
+    timer: state.phase === 'question' ? `${t}` : '',
+    urgent: t <= 10,
+    text: state.question,
+    options: state.options,
+    states: stage.catapults.map(c => (c.isCut ? 'wrong' : c.won ? 'right' : 'idle')),
+  }
+}
+
+let sayUntil = 0
+function say(text: string, ms: number) {
+  $('warn').textContent = text
+  $('warn').classList.add('on')
+  sayUntil = performance.now() + ms
+}
+
+let hudKey = ''
+const screenPos = new THREE.Vector3()
+function updateHud(now: number) {
+  if (now > sayUntil) $('warn').classList.remove('on')
+  if (!state || !session) return
+  const p = myPlayer()
+  const playing = state.phase === 'question'
+  const t = secondsLeft()
+  if (playing && t <= 10 && p && p.gold + p.carry > 0 && now > sayUntil) say('Поклади золото на катапульти, решта згорить', 2200)
+
+  // Питання дублюється вгорі, коли табло не видно
+  stage.board.getWorldPosition(screenPos).project(stage.camera)
+  const visible = screenPos.z < 1 && Math.abs(screenPos.x) < 0.75 && Math.abs(screenPos.y) < 0.95 && innerWidth > 760
+  $('question').classList.toggle('off', visible || !['question', 'cut'].includes(state.phase))
+
+  let prompt: [string, string][] = []
+  if (playing && p && totalGold(p) > 0) {
+    if (near?.kind === 'vault') prompt = p.carry >= CARRY_MAX ? [['', 'Руки повні, неси до катапульт']] : p.gold ? [['E', 'Взяти злитки (тримай)']] : [['', 'Купа порожня']]
+    else if (near?.kind === 'button') prompt = [['E', p.ready ? 'Скасувати' : 'Завершити раунд']]
+    else if (near?.kind === 'catapult') {
+      if (p.carry) prompt.push(['E', `Покласти на ${LETTERS[near.i]}`])
+      if (p.bets[near.i]) prompt.push(['Q', 'Забрати'])
+      if (!prompt.length) prompt = [['', 'Спершу візьми злитки з купи']]
+    }
+  } else if (p && playing) prompt = [['', 'Ти глядач до кінця цієї гри']]
+
+  const key = JSON.stringify([prompt, state.question, playing && t, p, state.players])
+  if (key === hudKey) return
+  hudKey = key
+  $('question').textContent = `${state.question}${playing ? ` · ${t} с` : ''}`
+  $('g-vault').textContent = `${p?.gold ?? 0}`
+  $('g-carry').textContent = `${p?.carry ?? 0}`
+  $('g-bets').textContent = `${p ? bets(p) : 0}`
+  $('prompt').replaceChildren(...prompt.flatMap(([k, text]) => (k && !document.body.classList.contains('touch') ? [el('kbd', k), text] : [text])))
+  $('players').replaceChildren(...state.players.map(x => {
+    const li = el('li')
+    const n = totalGold(x)
+    if (!n && state!.phase !== 'lobby') li.className = 'out'
+    li.append(dot(x), el('span', x.name), el('em', x.ready ? 'готово' : ''), el('b', state!.phase === 'lobby' ? '' : `${n}`))
+    return li
+  }))
+}
+
+function el(tag: string, text = '') {
+  const e = document.createElement(tag)
+  e.textContent = text
+  return e
+}
+function dot(p: Player) {
+  const i = el('i')
+  i.style.background = PLAYER_COLORS[p.color % PLAYER_COLORS.length]
+  return i
+}
+
+function renderPanels() {
+  if (!state || !session) return
+  const host = session.isHost
+  $('lobby').hidden = state.phase !== 'lobby'
+  $('host').hidden = !host
+  $('wait').hidden = host
+  $('count').textContent = `Гравців: ${state.players.length} з ${MAX_PLAYERS}`
+  $('purse').hidden = state.phase === 'lobby' || state.phase === 'end'
+  $('end').hidden = state.phase !== 'end'
+  $('again').hidden = !host
+  $('again-wait').hidden = host
+  if (state.phase === 'end') {
+    $('results').replaceChildren(...[...state.players].sort((a, b) => totalGold(b) - totalGold(a)).map((p, i) => {
+      const li = el('li')
+      li.append(el('span', `${i + 1}`), dot(p), el('span', p.name), el('b', `${totalGold(p)}`))
+      return li
+    }))
+  }
+}
+
+// ---------- Меню й кімнати ----------
+
+const status = (text: string, bad = false) => { $('status').textContent = text; $('status').classList.toggle('bad', bad) }
+const lockMenu = (on: boolean) => document.querySelectorAll<HTMLButtonElement>('#menu button').forEach(b => (b.disabled = on))
+let joinTimer = 0
+
+async function enter(mode: 'host' | 'guest' | 'solo', code = '') {
+  if (session) return
+  unlockAudio()
+  const name = $<HTMLInputElement>('name').value.trim() || 'Гравець'
+  store.set('name', name)
+  lockMenu(true)
+  status(mode === 'guest' ? 'Шукаємо кімнату…' : mode === 'host' ? 'Створюємо кімнату…' : '')
+  try {
+    let entered = false
+    const show = () => {
+      entered = true
+      clearTimeout(joinTimer)
+      $('menu').hidden = true
+      $('hud').hidden = false
+      $('room').textContent = code
+      $('copy').hidden = mode === 'solo'
+      if (mode === 'solo') $('lobby').querySelector('h2')!.textContent = 'Гра наодинці'
+    }
+    session = await Session.open(mode, code, name, {
+      state: s => {
+        // Перший виклик може прийти ще до присвоєння session
+        queueMicrotask(() => {
+          if (!session) return setTimeout(() => session && onState(s))
+          if (!entered && session.connected) show()
+          onState(s)
+        })
+      },
+      pos: (id, p: Pos) => {
+        const c = chars.get(id)
+        if (!c || id === session?.net.selfId) return
+        c.target.set(THREE.MathUtils.clamp(p[0], -17, 17), THREE.MathUtils.clamp(p[1], 0, 5), THREE.MathUtils.clamp(p[2], -17, 17))
+        c.targetYaw = p[3]
+      },
+      gone: removeChar,
+      hostLost: () => say('Хост від’єднався. Чекаємо, чи повернеться', 60000),
+      full: () => leave('Кімната заповнена: максимум 8 гравців.'),
+      error: text => (entered ? say(text, 5000) : status(text, true)),
+    })
+    if (mode === 'solo') show()
+    if (mode !== 'solo') history.replaceState(null, '', `#${code}`)
+    try {
+      if (mode === 'host') sessionStorage.setItem('zk-host', code) // після F5 лишаємось хостом
+    } catch { /* не критично */ }
+    if (mode === 'guest') joinTimer = window.setTimeout(() => {
+      status('Кімнату досі не знайдено. Перевір код і що хост не закрив вкладку. Продовжуємо шукати…', true)
+      lockMenu(false)
+      session?.close()
+      session = null
+      void enter('guest', code)
+      clearTimeout(joinTimer)
+    }, 25000)
+  } catch (e) {
+    console.error(e)
+    session = null
+    lockMenu(false)
+    status('Не вдалося підключитися. Перевір інтернет і спробуй ще раз.', true)
+  }
+}
+
+function leave(message = '') {
+  session?.close()
+  try { sessionStorage.removeItem('zk-host') } catch { /* не критично */ }
+  if (message) {
+    status(message, true)
+    lockMenu(false)
+    session = null
+    state = null
+    clearTimeout(joinTimer)
+    ;[...chars.keys()].forEach(removeChar)
+    $('hud').hidden = $('lobby').hidden = $('end').hidden = true
+    $('menu').hidden = false
+  } else {
+    history.replaceState(null, '', location.pathname + location.search)
+    location.reload()
+  }
+}
+
+const newCode = () => Array.from(crypto.getRandomValues(new Uint8Array(5)), b => 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[b % 32]).join('')
+
+$('create').onclick = () => enter('host', newCode())
+$('solo').onclick = () => enter('solo')
+$('join').onsubmit = e => {
+  e.preventDefault()
+  const code = $<HTMLInputElement>('code').value.trim().toUpperCase()
+  if (code) void enter('guest', code)
+  else status('Введи код кімнати.', true)
+}
+$('leave').onclick = () => leave()
+$('copy').onclick = async () => {
+  const link = location.href
+  try {
+    await navigator.clipboard.writeText(link)
+    $('copy').textContent = 'Скопійовано'
+  } catch {
+    prompt('Скопіюй посилання:', link)
+  }
+  setTimeout(() => ($('copy').textContent = 'Скопіювати посилання'), 1800)
+}
+
+const custom = $<HTMLTextAreaElement>('custom')
+custom.value = store.get('questions') ?? ''
+function readCustom(): Question[] {
+  const {questions, badLines} = parseQuestions(custom.value)
+  store.set('questions', custom.value)
+  $('custom-info').classList.toggle('bad', badLines.length > 0)
+  $('custom-info').textContent = badLines.length
+    ? `Не вдалося прочитати рядки: ${badLines.join(', ')}`
+    : questions.length ? `Своїх питань: ${questions.length}. Гратимемо лише з ними.` : `Зараз у грі ${defaultQuestions.length} вбудованих питань.`
+  return questions
+}
+custom.oninput = readCustom
+readCustom()
+
+$('start').onclick = () => {
+  const own = readCustom()
+  session?.start(own.length ? own : defaultQuestions, {
+    rounds: +$<HTMLSelectElement>('rounds').value,
+    seconds: +$<HTMLSelectElement>('seconds').value,
+    button: $<HTMLSelectElement>('button').value as 'all' | 'any',
+  })
+}
+$('again').onclick = () => session?.toLobby()
+
+const mute = () => ($('mute').textContent = sound.on ? 'Звук: так' : 'Звук: ні')
+sound.on = store.get('sound') !== 'off'
+mute()
+$('mute').onclick = () => { sound.on = !sound.on; store.set('sound', sound.on ? 'on' : 'off'); mute() }
+
+const quality = $<HTMLSelectElement>('quality')
+quality.value = store.get('quality') ?? 'auto'
+if (!quality.value) quality.value = 'auto'
+quality.onchange = () => { store.set('quality', quality.value); stage.setQuality(quality.value as Quality) }
+stage.setQuality(quality.value as Quality)
+
+$<HTMLInputElement>('name').value = store.get('name') ?? ''
+const linked = location.hash.slice(1).toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6)
+if (linked) {
+  $<HTMLInputElement>('code').value = linked
+  let wasHost = false
+  try { wasHost = sessionStorage.getItem('zk-host') === linked } catch { /* не критично */ }
+  if (wasHost) void enter('host', linked)
+  else status('Тебе запросили в кімнату. Введи ім’я й натисни «Зайти».')
+}
+
+// ---------- Головний цикл ----------
+
+const look = new THREE.Vector3(0, 4, -8)
+const eye = new THREE.Vector3()
+let lastSec = -1
+
+function update(dt: number, now: number) {
+  const time = now / 1000
+  if (session && state) {
+    moveMe(dt)
+    findNear()
+    interact(dt)
+    const mine = chars.get(session.net.selfId)
+    if (mine) {
+      const x = mine.position.x
+      const z = mine.position.z
+      mine.position.copy(me.p)
+      mine.speed = dt ? Math.min(8, Math.hypot(me.p.x - x, me.p.z - z) / dt) : 0
+      const d = Math.atan2(Math.sin(me.yaw - mine.rotation.y), Math.cos(me.yaw - mine.rotation.y))
+      mine.rotation.y += d * (1 - Math.exp(-16 * dt))
+    }
+    for (const [id, c] of chars) {
+      if (id !== session.net.selfId) c.follow(dt)
+      c.update(dt, time)
+    }
+    if (now - lastPos > 66) {
+      lastPos = now
+      session.sendPos([me.p.x, me.p.y, me.p.z, me.yaw])
+    }
+    syncCatapults()
+    const s = secondsLeft()
+    if (state.phase === 'question' && s <= 5 && s !== lastSec) sfx.tick()
+    lastSec = s
+    // Камера за спиною, дивиться трохи вище голови, щоб було видно табло
+    const ch = Math.cos(input.pitch) * input.zoom
+    eye.set(me.p.x + Math.sin(input.yaw) * ch, 2.2 + me.p.y * 0.4 + Math.sin(input.pitch) * input.zoom, me.p.z + Math.cos(input.yaw) * ch)
+    look.set(me.p.x - Math.sin(input.yaw) * 6, 3.7 + me.p.y * 0.4, me.p.z - Math.cos(input.yaw) * 6)
+  } else {
+    // Повільний обліт у меню
+    const a = Math.sin(time * 0.09) * 0.5
+    eye.set(Math.sin(a) * 21, 7.5, Math.cos(a) * 21)
+    look.set(innerWidth > 760 ? -5 * Math.cos(a) : 0, 5, -6)
+    stage.catapults.forEach(c => c.setSign('', 0, 'idle'))
+  }
+  stage.camera.position.lerp(eye, 1 - Math.exp(-13 * dt))
+  stage.camera.lookAt(look)
+  stage.update(dt, time, state?.phase === 'cut')
+  stage.board.draw(boardView())
+  updateHud(now)
+}
+
+stage.camera.position.set(0, 7.5, 21)
+let last = performance.now()
+function frame(now: number) {
+  requestAnimationFrame(frame)
+  const real = (now - last) / 1000
+  last = now
+  update(Math.min(0.05, Math.max(0, real)), now)
+  stage.render(real)
+}
+
+if (import.meta.env.DEV && new URLSearchParams(location.search).has('still')) {
+  // Для автотестів: кадри малюються лише на вимогу
+  Object.assign(window, {
+    t: {
+      me, input, stage, chars, get state() { return state }, get session() { return session },
+      step(sec: number) { for (let t = 0; t < sec; t += 0.04) update(0.04, performance.now()) },
+      draw() { stage.render(0.02) },
+    },
+  })
+  setInterval(() => update(0.05, performance.now()), 50)
+} else requestAnimationFrame(frame)

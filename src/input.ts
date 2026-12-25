@@ -1,0 +1,86 @@
+/** Клавіатура, миша й сенсорне керування зводяться до одного набору полів. */
+export class Input {
+  x = 0 // вправо
+  y = 0 // вперед
+  yaw = 0
+  pitch = 0.27
+  zoom = 7.5
+  use = false
+  back = false
+  jump = false
+  private keys = new Set<string>()
+  private stick = {x: 0, y: 0}
+  private pads = new Set<string>()
+
+  constructor(canvas: HTMLElement, onUse: () => void) {
+    const typing = (e: Event) => e.target instanceof HTMLElement && !!e.target.closest('input,textarea,select')
+    addEventListener('keydown', e => {
+      if (typing(e) || e.ctrlKey || e.metaKey) return
+      if (/^(Arrow|Space)/.test(e.code) && !(e.target instanceof HTMLButtonElement)) e.preventDefault()
+      if (e.code === 'KeyE' && !e.repeat) onUse()
+      this.keys.add(e.code)
+    })
+    addEventListener('keyup', e => this.keys.delete(e.code))
+    addEventListener('blur', () => { this.keys.clear(); this.pads.clear() })
+
+    let drag = -1
+    let px = 0
+    let py = 0
+    canvas.addEventListener('pointerdown', e => {
+      ;(document.activeElement as HTMLElement | null)?.blur?.()
+      drag = e.pointerId
+      px = e.clientX
+      py = e.clientY
+      canvas.setPointerCapture(e.pointerId)
+    })
+    canvas.addEventListener('pointermove', e => {
+      if (e.pointerId !== drag) return
+      this.yaw -= (e.clientX - px) * 0.005
+      this.pitch = Math.min(1.1, Math.max(-0.12, this.pitch + (e.clientY - py) * 0.004))
+      px = e.clientX
+      py = e.clientY
+    })
+    const end = (e: PointerEvent) => { if (e.pointerId === drag) drag = -1 }
+    canvas.addEventListener('pointerup', end)
+    canvas.addEventListener('pointercancel', end)
+    canvas.addEventListener('wheel', e => { this.zoom = Math.min(14, Math.max(4, this.zoom + e.deltaY * 0.008)) }, {passive: true})
+    addEventListener('contextmenu', e => { if (!typing(e)) e.preventDefault() })
+
+    if (matchMedia('(pointer:coarse)').matches) document.body.classList.add('touch')
+    addEventListener('touchstart', () => document.body.classList.add('touch'), {once: true, passive: true})
+
+    const stick = document.getElementById('stick')!
+    const knob = stick.firstElementChild as HTMLElement
+    const move = (e: PointerEvent) => {
+      const r = stick.getBoundingClientRect()
+      let x = (e.clientX - r.left - r.width / 2) / (r.width / 2)
+      let y = (e.clientY - r.top - r.height / 2) / (r.height / 2)
+      const l = Math.max(1, Math.hypot(x, y))
+      x /= l
+      y /= l
+      this.stick = {x, y: -y}
+      knob.style.transform = `translate(${x * 40}px,${y * 40}px)`
+    }
+    const release = () => { this.stick = {x: 0, y: 0}; knob.style.transform = '' }
+    stick.addEventListener('pointerdown', e => { stick.setPointerCapture(e.pointerId); move(e) })
+    stick.addEventListener('pointermove', e => { if (stick.hasPointerCapture(e.pointerId)) move(e) })
+    stick.addEventListener('pointerup', release)
+    stick.addEventListener('pointercancel', release)
+    document.querySelectorAll<HTMLElement>('#pads button').forEach(b => {
+      const k = b.dataset.k!
+      b.addEventListener('pointerdown', e => { b.setPointerCapture(e.pointerId); this.pads.add(k); if (k === 'use') onUse() })
+      for (const n of ['pointerup', 'pointercancel'] as const) b.addEventListener(n, () => this.pads.delete(k))
+    })
+  }
+
+  read() {
+    const d = (...c: string[]) => (c.some(k => this.keys.has(k)) ? 1 : 0)
+    this.x = d('KeyD', 'ArrowRight') - d('KeyA', 'ArrowLeft') + this.stick.x
+    this.y = d('KeyW', 'ArrowUp') - d('KeyS', 'ArrowDown') + this.stick.y
+    const l = Math.hypot(this.x, this.y)
+    if (l > 1) { this.x /= l; this.y /= l }
+    this.use = this.keys.has('KeyE') || this.pads.has('use')
+    this.back = this.keys.has('KeyQ') || this.pads.has('back')
+    this.jump = this.keys.has('Space') || this.pads.has('jump')
+  }
+}

@@ -1,0 +1,131 @@
+import * as THREE from 'three'
+
+export const FONT = 'Unbounded, Rubik, sans-serif'
+export const PLAYER_COLORS = ['#ff6b4a', '#3fa7ff', '#ffc93c', '#5fd06f', '#c77dff', '#ff7eb6', '#2ed9c3', '#f3f0e6']
+export const OPTION_COLORS = ['#e5484d', '#2f7de1', '#e2a30f', '#2c9f5b']
+export const LETTERS = ['A', 'B', 'C', 'D']
+
+function seeded(seed: number) {
+  return () => {
+    seed = (seed * 1664525 + 1013904223) >>> 0
+    return seed / 4294967296
+  }
+}
+
+function canvasTexture(size: number, draw: (g: CanvasRenderingContext2D, s: number) => void, color = true) {
+  const c = document.createElement('canvas')
+  c.width = c.height = size
+  draw(c.getContext('2d')!, size)
+  const t = new THREE.CanvasTexture(c)
+  t.wrapS = t.wrapT = THREE.RepeatWrapping
+  t.anisotropy = 8
+  if (color) t.colorSpace = THREE.SRGBColorSpace
+  return t
+}
+
+/** Колова кладка з каменю: малюється одразу на весь диск платформи. */
+export function stoneDisc(bump: boolean) {
+  const rnd = seeded(7)
+  return canvasTexture(2048, (g, s) => {
+    const m = s / 2
+    g.fillStyle = bump ? '#000' : '#2b2630'
+    g.fillRect(0, 0, s, s)
+    const rings = 13
+    for (let r = 0; r < rings; r++) {
+      const r0 = (r / rings) * m
+      const r1 = ((r + 1) / rings) * m
+      const n = Math.max(6, Math.round((r0 + r1) * 0.0215))
+      const off = rnd() * 6
+      for (let i = 0; i < n; i++) {
+        const pad = 3.5 / Math.max(r1, 60)
+        const a0 = off + (i / n) * Math.PI * 2 + pad
+        const a1 = off + ((i + 1) / n) * Math.PI * 2 - pad
+        const l = rnd()
+        const gold = r === 4 || r === 11
+        g.fillStyle = bump
+          ? `hsl(0 0% ${70 + l * 25}%)`
+          : gold ? `hsl(${34 + l * 6} 42% ${43 + l * 9}%)` : `hsl(${258 + l * 30} ${8 + l * 7}% ${44 + l * 14}%)`
+        g.beginPath()
+        g.arc(m, m, r1 - 3, a0, a1)
+        g.arc(m, m, r0 + 3, a1, a0, true)
+        g.fill()
+      }
+    }
+    // Зерно й потертості
+    for (let i = 0; i < 26000; i++) {
+      g.fillStyle = `rgba(${rnd() > 0.5 ? '255,240,220' : '20,10,30'},${rnd() * 0.12})`
+      const z = 1 + rnd() * 4
+      g.fillRect(rnd() * s, rnd() * s, z, z)
+    }
+  }, !bump)
+}
+
+export function wood() {
+  const rnd = seeded(3)
+  return canvasTexture(256, (g, s) => {
+    g.fillStyle = '#9a6a3f'
+    g.fillRect(0, 0, s, s)
+    for (let i = 0; i < 170; i++) {
+      g.strokeStyle = `rgba(${rnd() > 0.55 ? '60,30,12' : '225,170,110'},${0.08 + rnd() * 0.22})`
+      g.lineWidth = 0.6 + rnd() * 2.4
+      const x = rnd() * s
+      const k = rnd() * 9
+      g.beginPath()
+      for (let y = 0; y <= s; y += 16) g.lineTo(x + Math.sin((y / s) * Math.PI * 2) * k, y)
+      g.stroke()
+    }
+  })
+}
+
+export function rope() {
+  return canvasTexture(64, (g, s) => {
+    g.fillStyle = '#d9b67c'
+    g.fillRect(0, 0, s, s)
+    g.strokeStyle = '#8a6233'
+    g.lineWidth = 7
+    for (let i = -s; i < s * 2; i += 21) {
+      g.beginPath()
+      g.moveTo(i, s)
+      g.lineTo(i + s, 0)
+      g.stroke()
+    }
+  })
+}
+
+export function glow() {
+  return canvasTexture(64, (g, s) => {
+    const r = g.createRadialGradient(s / 2, s / 2, 0, s / 2, s / 2, s / 2)
+    r.addColorStop(0, 'rgba(255,255,255,1)')
+    r.addColorStop(0.35, 'rgba(255,255,255,.5)')
+    r.addColorStop(1, 'rgba(255,255,255,0)')
+    g.fillStyle = r
+    g.fillRect(0, 0, s, s)
+  })
+}
+
+/** Вписує текст у прямокутник: переносить рядки й зменшує кегль, поки не влізе. */
+export function fitText(
+  g: CanvasRenderingContext2D, text: string, x: number, y: number, w: number, h: number,
+  max: number, weight = 700, align: 'center' | 'left' = 'center',
+) {
+  let size = max
+  let lines: string[] = []
+  for (; size > 12; size -= 2) {
+    g.font = `${weight} ${size}px ${FONT}`
+    lines = []
+    let line = ''
+    for (const word of text.split(/\s+/)) {
+      const next = line ? `${line} ${word}` : word
+      if (g.measureText(next).width > w && line) {
+        lines.push(line)
+        line = word
+      } else line = next
+    }
+    lines.push(line)
+    if (lines.length * size * 1.22 <= h && lines.every(l => g.measureText(l).width <= w)) break
+  }
+  g.textAlign = align
+  g.textBaseline = 'middle'
+  const lh = size * 1.22
+  lines.forEach((l, i) => g.fillText(l, align === 'center' ? x + w / 2 : x, y + h / 2 + (i - (lines.length - 1) / 2) * lh))
+}
