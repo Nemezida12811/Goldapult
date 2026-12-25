@@ -37,7 +37,11 @@ export interface Settings {
 export type Action =
   | {t: 'grab'; id: number}
   | {t: 'throw'; p: P3; d: P3; k: number}
+  | {t: 'kick'; d: P3}
   | {t: 'press'}
+
+/** Удар ногою, про який дізнаються всі: хто, кого зачепив, куди. */
+export interface Kick {by: string; hit: string | null; gold: boolean; x: number; z: number}
 
 /** Те, що правилам треба від фізики. */
 export interface Gold {
@@ -50,6 +54,8 @@ export interface Gold {
   fling(i: number): void
   grab(id: string, ingot: number): boolean
   throw(id: string, from: P3, dir: P3, k: number): boolean
+  kick(id: string, dir: P3, withGold: boolean): {hit: string | null; gold: boolean}
+  dropCarried(id: string, dir: P3): number
   loseCarried(id: string): number
   removePlayer(id: string): void
 }
@@ -61,6 +67,8 @@ export const CUT_STEP = 1700
 export const CUT_SNAP = 480 // замах сокири
 export const CUT_TOTAL = CUT_FIRST + CUT_STEP * 2 + 2800
 export const RESULT_TIME = 6000
+export const KICK_PAUSE = 550
+const SAFE_AFTER_HIT = 1300 // щоб гравця не можна було буцати без упину
 
 /** Хід гри. Працює лише в браузері хоста, золото спільне для всіх. */
 export class Game {
@@ -77,6 +85,9 @@ export class Game {
   private locked = false
   private flung = 0
   private seen = ''
+  private kickAt = new Map<string, number>()
+  private safeUntil = new Map<string, number>()
+  onKick?: (k: Kick) => void
   dirty = true
 
   constructor(private gold: Gold, private now: () => number = () => performance.now()) {}
@@ -129,7 +140,9 @@ export class Game {
 
   action(id: string, a: Action) {
     const p = this.players.get(id)
-    if (!p || this.phase !== 'question' || !a) return
+    if (!p || !a) return
+    if (a.t === 'kick') return this.kick(id, a.d) // бешкетувати можна й у лобі
+    if (this.phase !== 'question') return
     if (a.t === 'press') {
       p.ready = !p.ready
       this.dirty = true
@@ -141,6 +154,22 @@ export class Game {
     if (!done) return
     p.ready = false // передумав — кнопку треба натиснути знову
     this.dirty = true
+  }
+
+  private kick(id: string, d: P3) {
+    const now = this.now()
+    const len = Math.hypot(d?.x, d?.z)
+    if (!(len > 0.01) || !Number.isFinite(len) || now - (this.kickAt.get(id) ?? -Infinity) < KICK_PAUSE * 0.8) return
+    this.kickAt.set(id, now)
+    const dir = {x: d.x / len, y: 0, z: d.z / len}
+    const r = this.gold.kick(id, dir, this.phase === 'question')
+    let {hit} = r
+    if (hit && now < (this.safeUntil.get(hit) ?? 0)) hit = null
+    if (hit) {
+      this.safeUntil.set(hit, now + SAFE_AFTER_HIT)
+      if (this.gold.dropCarried(hit, dir)) this.dirty = true
+    }
+    this.onKick?.({by: id, hit, gold: r.gold, x: dir.x, z: dir.z})
   }
 
   tick() {

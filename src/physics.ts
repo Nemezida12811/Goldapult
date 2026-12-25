@@ -210,6 +210,74 @@ export class GoldSim {
     for (const o of this.ingots.values()) if (!o.holder) o.body.wakeUp()
     return true
   }
+  /**
+   * Удар ногою. Найближчий злиток перед гравцем летить на повну, сусідні з ним слабше.
+   * Повертає id гравця, якого зачепило, та чи вдарили по золоту.
+   */
+  kick(id: string, dir: P3, withGold: boolean): {hit: string | null; gold: boolean} {
+    const none = {hit: null, gold: false}
+    const w = this.walkers.get(id)
+    const len = Math.hypot(dir.x, dir.z)
+    if (!w || !(len > 0.01) || w.p.y < -0.5) return none
+    const dx = dir.x / len
+    const dz = dir.z / len
+    /** Відстань до точки, якщо вона в секторі перед ногою. */
+    const ahead = (p: P3, reach: number) => {
+      const x = p.x - w.p.x
+      const z = p.z - w.p.z
+      const d = Math.hypot(x, z)
+      return d < reach && (d < 0.3 || (x * dx + z * dz) / d > 0.6) ? d : Infinity
+    }
+    let hit: string | null = null
+    let best = 2.1
+    for (const [other, o] of this.walkers) {
+      if (other === id || Math.abs(o.p.y - w.p.y) > 1.2) continue
+      const d = ahead(o.p, best)
+      if (d < best) { best = d; hit = other }
+    }
+    if (hit) return {hit, gold: false}
+    if (!withGold) return none
+
+    let ball: Ingot | null = null
+    best = 1.9
+    for (const g of this.ingots.values()) {
+      if (g.holder || g.flung) continue
+      const p = g.body.translation()
+      if (p.y - w.p.y < -0.3 || p.y - w.p.y > 1.15) continue
+      const d = ahead(p, best)
+      if (d < best) { best = d; ball = g }
+    }
+    if (!ball) return none
+    const c = ball.body.translation()
+    for (const g of this.ingots.values()) {
+      if (g.holder || g.flung) continue
+      const p = g.body.translation()
+      const k = Math.max(0, 1 - Math.hypot(p.x - c.x, p.y - c.y, p.z - c.z) / 0.85)
+      if (!k) continue
+      const side = (Math.random() - 0.5) * 1.6
+      g.body.setLinvel({x: (dx * 8.5 - dz * side) * k, y: 3.6 * k, z: (dz * 8.5 + dx * side) * k}, true)
+      // Крутиться вперед, як м'яч після удару носком
+      g.body.setAngvel({x: dz * 9 * k, y: (Math.random() - 0.5) * 5, z: -dx * 9 * k}, true)
+    }
+    return {hit: null, gold: true}
+  }
+  /** Злитки випадають із рук довкола гравця й трохи летять за напрямком удару. */
+  dropCarried(id: string, dir: P3) {
+    const w = this.walkers.get(id)
+    if (!w) return 0
+    const held = [...this.ingots.values()].filter(g => g.holder === id)
+    const spin = Math.random() * 6
+    held.forEach((g, i) => {
+      const a = spin + (i / held.length) * Math.PI * 2
+      const x = Math.cos(a)
+      const z = Math.sin(a)
+      // Поза капсулою гравця, щоб злиток не вистрілив із неї
+      this.place(g, {x: w.p.x + x * 0.82, y: Math.max(0.4, w.p.y + 1), z: w.p.z + z * 0.82}, -a)
+      g.body.setLinvel({x: x * 1.3 + dir.x * 2, y: 2 + Math.random(), z: z * 1.3 + dir.z * 2}, true)
+      g.body.setAngvel({x: Math.random() * 8 - 4, y: Math.random() * 8 - 4, z: Math.random() * 8 - 4}, true)
+    })
+    return held.length
+  }
   throw(id: string, from: P3, dir: P3, k: number) {
     const w = this.walkers.get(id)
     const g = [...this.ingots.values()].filter(o => o.holder === id).pop()

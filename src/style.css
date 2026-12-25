@@ -46,6 +46,7 @@ code{color:var(--ink);font-size:.8rem}
 #warn{position:absolute;top:44%;left:50%;transform:translate(-50%,-50%);font:700 clamp(1.2rem,3.4vw,2.3rem)/1.2 Unbounded,sans-serif;text-align:center;width:min(820px,92vw);text-shadow:0 2px 0 #2a1238,0 0 6px #2a1238,0 0 24px #2a1238,0 0 40px #2a1238;opacity:0;transition:opacity .25s}
 #warn.on{opacity:1}
 #dot{position:absolute;left:50%;top:50%;width:6px;height:6px;margin:-3px;border-radius:50%;background:#fff3dc;box-shadow:0 0 0 1.5px rgba(30,16,48,.7)}
+#dot.on{width:12px;height:12px;margin:-6px;background:var(--gold)}
 #keys{font-size:.82rem}
 body.touch #keys{display:none}
 #bottom{position:absolute;left:50%;bottom:max(18px,env(safe-area-inset-bottom));transform:translateX(-50%);display:grid;justify-items:center;gap:10px}
@@ -68,7 +69,8 @@ body.touch #stick{position:absolute;left:22px;bottom:26px;width:124px;height:124
 #stick i{position:absolute;left:50%;top:50%;width:52px;height:52px;margin:-26px;border-radius:50%;background:var(--gold);opacity:.9}
 body.touch #pads{position:absolute;right:18px;bottom:26px;display:grid;gap:8px;grid-template-columns:auto auto;justify-items:end;align-items:end}
 #pads button{min-height:52px;touch-action:none;background:rgba(67,39,98,.92)}
-#pads [data-k=throw]{grid-column:1/-1;width:100%;min-height:66px;background:var(--gold);color:#2c1503}
+#pads button{width:100%}
+#pads [data-k=throw]{background:var(--gold);color:#2c1503}
 @media (max-width:760px){
   .panel,.side{left:50%;transform:translate(-50%,-50%);padding:20px}
   #lobby{top:58px;transform:translateX(-50%);max-height:calc(100dvh - 250px)}

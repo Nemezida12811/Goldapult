@@ -11,6 +11,14 @@ const mesh = (g: THREE.BufferGeometry, m: THREE.Material, x = 0, y = 0, z = 0) =
   return o
 }
 
+export const KICK_LEN = 0.54
+/** Кут ноги під час удару: замах назад, різкий мах уперед, повернення. */
+export function kickAngle(t: number) {
+  if (t < 0.13) return -0.85 * Math.sin((t / 0.13) * Math.PI * 0.5)
+  if (t < 0.22) return -0.85 + ((t - 0.13) / 0.09) * 2.6
+  return 1.75 * Math.cos((Math.min(1, (t - 0.22) / (KICK_LEN - 0.22)) * Math.PI) / 2)
+}
+
 const ghost = new THREE.MeshBasicMaterial({colorWrite: false, depthWrite: false})
 
 /** Невеликий чоловічок із простими процедурними анімаціями. Обличчям дивиться в +Z. */
@@ -29,6 +37,8 @@ export class Character extends THREE.Group {
   private phase = Math.random() * 6
   private carryK = 0
   private cheer = 0
+  private kickT = 0
+  private hitT = 0
   readonly label: THREE.Sprite
 
   constructor(name: string, colorIndex: number) {
@@ -96,6 +106,13 @@ export class Character extends THREE.Group {
     this.add(this.label)
   }
 
+  kick() {
+    this.kickT = KICK_LEN
+  }
+  /** Отримав пінка: тіло відкидає й поволі випрямляє. */
+  hurt() {
+    this.hitT = 0.7
+  }
   /** Від першого лиця власне тіло не видно, але тінь лишається. */
   setGhost(on: boolean) {
     this.rig.traverse(o => {
@@ -131,16 +148,25 @@ export class Character extends THREE.Group {
     const sw = Math.sin(this.phase) * run
     this.legs[0].rotation.x = air ? 0.7 : sw * 0.95
     this.legs[1].rotation.x = air ? -0.45 : -sw * 0.95
+    this.kickT = Math.max(0, this.kickT - dt)
+    const swing = this.kickT > 0 ? kickAngle(KICK_LEN - this.kickT) : 0
+    if (this.kickT > 0) {
+      this.legs[0].rotation.x = 0.1
+      this.legs[1].rotation.x = -swing
+    }
+    this.hitT = Math.max(0, this.hitT - dt)
+    const fall = Math.sin(Math.min(1, this.hitT / 0.7) * Math.PI)
+    this.rig.rotation.x = -fall * 0.75
     this.carryK += ((this.held.count > 0 ? 1 : 0) - this.carryK) * Math.min(1, dt * 12)
     const c = this.carryK
     this.arms.forEach((a, i) => {
       const s = i ? 1 : -1
       const free = (i ? sw : -sw) * 0.9 + (air ? -1.3 : 0)
       a.rotation.x = THREE.MathUtils.lerp(THREE.MathUtils.lerp(free, -1.15, c), -2.9 + Math.sin(time * 16) * 0.2, joy)
-      a.rotation.z = THREE.MathUtils.lerp(s * 0.16, -s * 0.22, c)
+      a.rotation.z = THREE.MathUtils.lerp(s * 0.16, -s * 0.22, c) + s * (fall * 1.5 + Math.abs(swing) * 0.35)
     })
     this.rig.position.y = Math.abs(Math.cos(this.phase)) * run * 0.09 + Math.abs(Math.sin(time * 8)) * joy * 0.35
-    this.torso.rotation.x = run * 0.13 - c * 0.08
+    this.torso.rotation.x = run * 0.13 - c * 0.08 - swing * 0.16
     this.torso.scale.y = 1 + Math.sin(time * 2.4 + this.phase * 0.05) * 0.012
     this.head.rotation.z = Math.sin(this.phase) * run * 0.04
     const blink = (time * 0.7 + this.id * 0.37) % 2.6 < 0.09 ? 0.12 : 1.35

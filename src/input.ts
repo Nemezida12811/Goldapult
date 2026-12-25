@@ -3,8 +3,7 @@ export class Input {
   x = 0 // вправо
   y = 0 // вперед
   yaw = 0
-  pitch = 0.27
-  zoom = 7.5
+  zoom = 4.5
   look = 0.1 // нахил погляду від першого лиця, вгору додатний
   first = true
   locked = false
@@ -16,16 +15,14 @@ export class Input {
   private stick = {x: 0, y: 0}
   private pads = new Set<string>()
 
-  constructor(private canvas: HTMLElement, onUse: () => void, playing: () => boolean) {
+  constructor(private canvas: HTMLElement, onUse: () => void, onKick: () => void, playing: () => boolean) {
     const typing = (e: Event) => e.target instanceof HTMLElement && !!e.target.closest('input,textarea,select')
     addEventListener('keydown', e => {
       if (typing(e) || e.ctrlKey || e.metaKey) return
       if (/^(Arrow|Space)/.test(e.code) && !(e.target instanceof HTMLButtonElement)) e.preventDefault()
       if (e.code === 'KeyE' && !e.repeat) onUse()
-      if (e.code === 'KeyV' && !e.repeat) {
-        this.first = !this.first
-        if (!this.first) this.unlock()
-      }
+      if (e.code === 'KeyR' && !e.repeat) onKick()
+      if (e.code === 'KeyV' && !e.repeat) this.first = !this.first
       this.keys.add(e.code)
     })
     addEventListener('keyup', e => this.keys.delete(e.code))
@@ -39,6 +36,7 @@ export class Input {
       if (this.locked) {
         // Миша захоплена: ліва кнопка бере, права кидає
         if (e.button === 0) { this.pads.add('use'); onUse() }
+        if (e.button === 1) onKick()
         if (e.button === 2) this.pads.add('throw')
         return
       }
@@ -67,7 +65,7 @@ export class Input {
     document.addEventListener('pointerlockerror', () => { this.canLock = false })
     canvas.addEventListener('pointerup', end)
     canvas.addEventListener('pointercancel', end)
-    canvas.addEventListener('wheel', e => { this.zoom = Math.min(14, Math.max(4, this.zoom + e.deltaY * 0.008)) }, {passive: true})
+    canvas.addEventListener('wheel', e => { this.zoom = Math.min(9, Math.max(2.5, this.zoom + e.deltaY * 0.008)) }, {passive: true})
     addEventListener('contextmenu', e => { if (!typing(e)) e.preventDefault() })
 
     if (matchMedia('(pointer:coarse)').matches) document.body.classList.add('touch')
@@ -92,7 +90,7 @@ export class Input {
     stick.addEventListener('pointercancel', release)
     document.querySelectorAll<HTMLElement>('#pads button').forEach(b => {
       const k = b.dataset.k!
-      b.addEventListener('pointerdown', e => { b.setPointerCapture(e.pointerId); this.pads.add(k); if (k === 'use') onUse() })
+      b.addEventListener('pointerdown', e => { b.setPointerCapture(e.pointerId); this.pads.add(k); if (k === 'use') onUse(); if (k === 'kick') onKick() })
       for (const n of ['pointerup', 'pointercancel'] as const) b.addEventListener(n, () => this.pads.delete(k))
     })
   }
@@ -100,11 +98,10 @@ export class Input {
   private turn(dx: number, dy: number) {
     this.yaw -= dx
     this.look = Math.min(1.35, Math.max(-1.35, this.look - dy))
-    this.pitch = Math.min(1.1, Math.max(-0.12, this.pitch + dy))
   }
   /** Захопити мишу. Де браузер це забороняє (наприклад, у вбудованому перегляді), лишається перетягування. */
   lock() {
-    if (!this.first || !this.canLock || this.locked) return
+    if (!this.canLock || this.locked) return
     try {
       const r = this.canvas.requestPointerLock() as unknown as Promise<void> | undefined
       r?.catch?.((e: Error) => { if (e.name !== 'InvalidStateError' && e.name !== 'SecurityError' && e.name !== 'AbortError') this.canLock = false })

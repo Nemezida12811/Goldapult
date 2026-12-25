@@ -11,7 +11,7 @@ import {Character} from './character'
 import {Hands} from './hands'
 import {Input} from './input'
 import {defaultQuestions, parseQuestions, type Question} from './questions'
-import {CUT_FIRST, CUT_STEP, CUT_TOTAL, MAX_PLAYERS, type GameState, type Player} from './rules'
+import {CUT_FIRST, CUT_STEP, CUT_TOTAL, KICK_PAUSE, MAX_PLAYERS, type GameState, type Kick, type Player} from './rules'
 import {Session, type Pos} from './session'
 import {sfx, sound, unlockAudio} from './sfx'
 import {BRAZIERS, BUTTON, EDGE_R, GRAVITY, VAULT, throwSpeed, toLocal, toWorld, type P3} from './layout'
@@ -38,7 +38,7 @@ let lastTick = 0
 
 const CARRY_MAX = 5 // як у physics.ts; той модуль вантажить лише хост
 const me = {p: new THREE.Vector3(0, 0, 10), vy: 0, yaw: Math.PI}
-const input = new Input($('view'), pressButton, () => !!session && !!state)
+const input = new Input($('view'), pressButton, kick, () => !!session && !!state)
 let hands: Hands | null = null
 stage.camera.rotation.order = 'YXZ'
 stage.world.scene.add(stage.camera)
@@ -48,6 +48,9 @@ let target = 0 // злиток, на який дивимось
 let repeat = 0
 let charge = -1 // секунди замаху, -1 = не замахуємось
 let falling = false
+let stun = 0
+let kickReady = 0
+const push = {x: 0, z: 0} // розгін від чужого пінка
 let lastPos = 0
 const asked = new Map<number, number>() // щойно попрошені злитки, щоб не просити двічі
 
@@ -59,6 +62,36 @@ function pressButton() {
     session?.act({t: 'press'})
     stage.press()
   }
+}
+
+/** Замах видно одразу, а сам удар зараховується, коли нога долітає вперед. */
+function kick() {
+  const now = performance.now()
+  if (!session || !state || falling || stun > 0 || now < kickReady) return
+  kickReady = now + KICK_PAUSE
+  hands?.kick()
+  chars.get(session.net.selfId)?.kick()
+  sfx.swing()
+  setTimeout(() => session?.act({t: 'kick', d: {x: -Math.sin(input.yaw), y: 0, z: -Math.cos(input.yaw)}}), 170)
+}
+
+function onKick(k: Kick) {
+  const mine = session?.net.selfId
+  if (k.by !== mine) chars.get(k.by)?.kick()
+  if (k.hit || k.gold) sfx.kick()
+  if (!k.hit) return
+  const c = chars.get(k.hit)
+  c?.hurt()
+  if (c) stage.puff(c.position)
+  if (k.hit !== mine || falling) return
+  push.x = k.x * 6.5
+  push.z = k.z * 6.5
+  me.vy = 4.6
+  me.p.y = Math.max(me.p.y, 0.02)
+  stun = 0.65
+  charge = -1
+  stage.shake = 0.5
+  say(myPlayer()?.carry ? 'Пінок! Золото розсипалось' : 'Пінок!', 1300)
 }
 
 function pushOut(c: P3, r: number) {
@@ -77,8 +110,13 @@ function moveMe(dt: number) {
   const cos = Math.cos(input.yaw)
   const vx = input.x * cos - input.y * sin
   const vz = -input.x * sin - input.y * cos
-  me.p.x += vx * 7 * dt
-  me.p.z += vz * 7 * dt
+  stun = Math.max(0, stun - dt)
+  const grip = stun > 0 ? 0.15 : 1
+  me.p.x += (vx * 7 * grip + push.x) * dt
+  me.p.z += (vz * 7 * grip + push.z) * dt
+  const drag = Math.exp(-(me.p.y > 0 ? 0.6 : 9) * dt)
+  push.x *= drag
+  push.z *= drag
   if (input.first) me.yaw = input.yaw + Math.PI
   else if (Math.hypot(vx, vz) > 0.1) me.yaw = Math.atan2(vx, vz)
   const r = Math.hypot(me.p.x, me.p.z)
@@ -100,7 +138,7 @@ function moveMe(dt: number) {
     }
     if (me.p.y < -20) {
       falling = false
-      me.vy = 0
+      me.vy = push.x = push.z = 0
       me.p.set((Math.random() - 0.5) * 4, 4, 11)
       input.yaw = 0
     }
@@ -136,23 +174,17 @@ function aimFrom() {
   eyePos.set(me.p.x, me.p.y + EYE, me.p.z)
 }
 
-/** Найзручніший злиток: близько й у напрямку погляду. */
+const REACH = 3.4
+/** Взяти можна лише злиток, на який вказує точка посередині екрана. */
 function findTarget() {
   target = 0
   atButton = Math.hypot(me.p.x - BUTTON.x, me.p.z - BUTTON.z) < 2.1 && me.p.y > -1
-  // Дивишся на кнопку — вона важливіша за злитки поруч
-  if (atButton && v3.set(BUTTON.x, 0.8, BUTTON.z).sub(eyePos).normalize().dot(aimDir) > 0.8) return
   if (state?.phase !== 'question' || falling || (myPlayer()?.carry ?? 0) >= CARRY_MAX) return
-  const now = performance.now()
-  let best = -Infinity
-  for (const [id, v] of stage.gold.items) {
-    if ((asked.get(id) ?? 0) > now) continue
-    const d = v3.copy(v.p).sub(eyePos).length()
-    if (d > 3.1 || v.speed > 4) continue
-    const dot = v3.normalize().dot(aimDir)
-    const score = dot * 2 - d * 0.35 + v.p.y * 0.25 // з купи беремо згори
-    if (dot > 0.35 && score > best) { best = score; target = id }
-  }
+  // Зі спини промінь іде від камери, але дотягнутися має сам персонаж
+  const from = input.first ? eyePos : stage.camera.position
+  const hit = stage.gold.pick(from, aimDir, REACH + from.distanceTo(eyePos))
+  if (!hit || (asked.get(hit.id) ?? 0) > performance.now()) return
+  if (v3.copy(from).addScaledVector(aimDir, hit.at).distanceTo(eyePos) <= REACH) target = hit.id
 }
 
 function interact(dt: number) {
@@ -412,6 +444,7 @@ async function enter(mode: 'host' | 'guest' | 'solo', code = '') {
         c.targetYaw = p[3]
       },
       gold: d => stage.gold.apply(d, (p, why) => { if (why === 1) stage.sparks(p) }),
+      kick: onKick,
       gone: removeChar,
       hostLost: () => say('Хост від’єднався. Чекаємо, чи повернеться', 60000),
       full: () => leave('Кімната заповнена: максимум 8 гравців.'),
@@ -565,10 +598,9 @@ function update(dt: number, now: number) {
     lastSec = s
     hands!.visible = input.first
     hands!.update(dt, mine?.speed ?? 0, myPlayer()?.carry ?? 0)
-    // Вид зі спини (клавіша V): дивиться трохи вище голови, щоб було видно табло
-    const ch = Math.cos(input.pitch) * input.zoom
-    eye.set(me.p.x + Math.sin(input.yaw) * ch, 2.2 + me.p.y * 0.4 + Math.sin(input.pitch) * input.zoom, me.p.z + Math.cos(input.yaw) * ch)
-    look.set(me.p.x - Math.sin(input.yaw) * 6, 3.7 + me.p.y * 0.4, me.p.z - Math.cos(input.yaw) * 6)
+    // Вид зі спини (клавіша V): через плече, приціл лишається посередині
+    eye.set(me.p.x + Math.cos(input.yaw) * 0.75, me.p.y + 2.15, me.p.z - Math.sin(input.yaw) * 0.75).addScaledVector(aimDir, -input.zoom)
+    eye.y = Math.max(me.p.y + 0.35, eye.y)
   } else {
     // Повільний обліт у меню
     const a = Math.sin(time * 0.09) * 0.5
@@ -581,11 +613,15 @@ function update(dt: number, now: number) {
     bob += dt * run * 11
     stage.camera.position.set(me.p.x, me.p.y + EYE + Math.sin(bob) * 0.028 * run, me.p.z)
     stage.camera.rotation.set(input.look, input.yaw, 0)
+  } else if (session && state) {
+    stage.camera.position.lerp(eye, 1 - Math.exp(-22 * dt))
+    stage.camera.rotation.set(input.look, input.yaw, 0)
   } else {
     stage.camera.position.lerp(eye, 1 - Math.exp(-13 * dt))
     stage.camera.lookAt(look)
   }
-  $('dot').hidden = !input.locked
+  $('dot').hidden = !session || !['question', 'cut'].includes(state?.phase ?? '')
+  $('dot').classList.toggle('on', target > 0)
   stage.update(dt, time, state?.phase === 'cut')
   stage.board.draw(boardView())
   updateHud(now)

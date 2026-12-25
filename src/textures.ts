@@ -82,6 +82,87 @@ export function wood() {
   })
 }
 
+/**
+ * Злиток: литий метал із подряпинами, на верхній грані рамка й клеймо.
+ * kind: колір, рельєф або шорсткість.
+ */
+export function ingot(kind: 'color' | 'bump' | 'rough', stamp: boolean) {
+  const rnd = seeded(stamp ? 11 : 23)
+  return canvasTexture(1024, (g, px) => {
+    // Малюємо в пропорціях грані, щоб літери не розтягнуло
+    const W = 1024
+    const H = stamp ? 460 : 340
+    g.scale(px / W, px / H)
+    const pick = (color: string, bump: string, rough: string) => (kind === 'color' ? color : kind === 'bump' ? bump : rough)
+    g.fillStyle = pick('#ffcb3c', '#9a9a9a', '#5c5c5c')
+    g.fillRect(0, 0, W, H)
+    // Плями лиття
+    for (let i = 0; i < 90; i++) {
+      const x = rnd() * W
+      const y = rnd() * H
+      const q = 30 + rnd() * 130
+      const r = g.createRadialGradient(x, y, 0, x, y, q)
+      const up = rnd() > 0.5
+      r.addColorStop(0, pick(up ? 'rgba(255,214,110,.3)' : 'rgba(214,150,30,.28)', up ? 'rgba(190,190,190,.2)' : 'rgba(90,90,90,.2)', up ? 'rgba(50,50,50,.4)' : 'rgba(170,170,170,.35)'))
+      r.addColorStop(1, 'rgba(128,128,128,0)')
+      g.fillStyle = r
+      g.fillRect(x - q, y - q, q * 2, q * 2)
+    }
+    // Подряпини
+    for (let i = 0; i < 170; i++) {
+      const x = rnd() * W
+      const y = rnd() * H
+      const a = (rnd() - 0.5) * 0.9 + (rnd() > 0.85 ? 1.3 : 0)
+      const l = 15 + rnd() * 130
+      g.strokeStyle = pick(rnd() > 0.45 ? 'rgba(160,100,10,.4)' : 'rgba(255,240,180,.55)', 'rgba(40,40,40,.5)', 'rgba(200,200,200,.5)')
+      g.lineWidth = 0.6 + rnd() * 1.6
+      g.beginPath()
+      g.moveTo(x, y)
+      g.lineTo(x + Math.cos(a) * l, y + Math.sin(a) * l)
+      g.stroke()
+    }
+    // Дрібні раковини
+    for (let i = 0; i < 260; i++) {
+      g.fillStyle = pick('rgba(120,62,8,.45)', 'rgba(30,30,30,.6)', 'rgba(190,190,190,.5)')
+      g.beginPath()
+      g.arc(rnd() * W, rnd() * H, 0.7 + rnd() * 2.4, 0, 7)
+      g.fill()
+    }
+    // Потемніння до країв
+    const edge = g.createRadialGradient(W / 2, H / 2, H * 0.35, W / 2, H / 2, W * 0.6)
+    edge.addColorStop(0, 'rgba(120,60,0,0)')
+    edge.addColorStop(1, pick('rgba(190,120,10,.3)', 'rgba(60,60,60,.25)', 'rgba(190,190,190,.3)'))
+    g.fillStyle = edge
+    g.fillRect(0, 0, W, H)
+    if (!stamp) return
+    // Карбування: темне заглиблення зі світлим нижнім краєм
+    g.textAlign = 'center'
+    g.textBaseline = 'middle'
+    const engrave = (dy: number, style: string) => {
+      g.fillStyle = g.strokeStyle = style
+      g.lineWidth = 9
+      g.beginPath()
+      g.roundRect(70, 52 + dy, W - 140, H - 104, 34)
+      g.stroke()
+      g.font = `700 58px ${FONT}`
+      g.fillText('FINE GOLD', W / 2, 142 + dy)
+      g.font = `700 150px ${FONT}`
+      g.fillText('999.9', W / 2, 272 + dy)
+      for (const s of [-1, 1]) {
+        g.beginPath()
+        for (let k = 0; k < 10; k++) {
+          const a = (k / 10) * Math.PI * 2 - Math.PI / 2
+          const q = k % 2 ? 12 : 28
+          g.lineTo(W / 2 + s * 330 + Math.cos(a) * q, 142 + dy + Math.sin(a) * q)
+        }
+        g.fill()
+      }
+    }
+    if (kind === 'color') engrave(5, 'rgba(255,240,175,.85)')
+    engrave(0, pick('#8a4a08', '#141414', '#a8a8a8'))
+  }, kind === 'color')
+}
+
 export function rope() {
   return canvasTexture(256, (g, px) => {
     const s = 64

@@ -157,6 +157,9 @@ export class Stage {
   sparks(p: THREE.Vector3) {
     this.particles.burst(p, SPARK, 14, 2.2, 0.9, 1.5, 1)
   }
+  puff(p: THREE.Vector3) {
+    this.particles.burst(p.clone().setY(p.y + 0.9), DUST, 24, 3, 0.6, 1)
+  }
   celebrate(i: number) {
     const p = this.catapults[i].spot.setY(4)
     for (let k = 0; k < 110; k++) this.particles.emit(p, CONFETTI[k % 5], 7, 2.4, 4, 5)

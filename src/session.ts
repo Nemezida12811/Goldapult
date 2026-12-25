@@ -1,7 +1,7 @@
 import {connect, offline, type MsgType, type Net} from './net'
 import type {GoldPacket, GoldSim} from './physics'
 import type {Question} from './questions'
-import {Game, type Action, type GameState, type Settings} from './rules'
+import {Game, type Action, type GameState, type Kick, type Settings} from './rules'
 
 export type Pos = [number, number, number, number] // x, y, z, поворот
 
@@ -9,6 +9,7 @@ interface Events {
   state(s: GameState): void
   pos(id: string, p: Pos): void
   gold(d: GoldPacket): void
+  kick(k: Kick): void
   gone(id: string): void
   hostLost(): void
   full(): void
@@ -40,6 +41,10 @@ export class Session {
       const {GoldSim} = await import('./physics')
       s.sim = await GoldSim.create()
       s.game = new Game(s.sim)
+      s.game.onKick = k => {
+        s.net.send('kick', k)
+        on.kick(k)
+      }
     }
     s.net = mode === 'solo' ? offline() : await connect(code, {
       onMessage: (t, d, from) => s.receive(t, d, from),
@@ -134,6 +139,7 @@ export class Session {
       if (data.players.some((p: {id: string}) => p.id === this.net.selfId)) this.gotState = true
       this.on.state(data as GameState)
     } else if (type === 'gold' && from === this.hostId && Array.isArray(data?.a)) this.on.gold(data as GoldPacket)
+    else if (type === 'kick' && from === this.hostId && Number.isFinite(data?.x) && Number.isFinite(data?.z)) this.on.kick(data as Kick)
     else if (type === 'full') this.on.full()
   }
 }

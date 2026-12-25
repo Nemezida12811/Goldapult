@@ -81,6 +81,37 @@ describe('фізика золота', () => {
     expect(sim.carried('a')).toBe(0)
     expect(sim.total()).toBe(30 - CARRY_MAX)
   })
+  it('пінок штовхає злиток уперед, а не назад', async () => {
+    const {g, sim, pass} = await setup()
+    const o = [...sim['ingots'].values()].at(-1)!
+    sim['place'](o, {x: 5, y: 0.13, z: 5}, 0)
+    sim.setPlayer('a', {x: 5, y: 0, z: 6.2})
+    pass(100)
+    g.action('a', {t: 'kick', d: {x: 0, y: 0, z: 1}}) // відвернувся: промах
+    pass(600)
+    expect(o.body.translation().z).toBeCloseTo(5, 1)
+    g.action('a', {t: 'kick', d: {x: 0, y: 0, z: -1}})
+    pass(1500)
+    expect(o.body.translation().z).toBeLessThan(3)
+    expect(sim.total()).toBe(30)
+  })
+  it('у вдареного гравця все золото випадає з рук', async () => {
+    const {g, sim, pass} = await setup()
+    const kicks: unknown[] = []
+    g.onKick = k => kicks.push(k.hit)
+    sim.setPlayer('a', {x: 2, y: 0, z: 6.5})
+    ;[...sim['ingots'].keys()].slice(-4).forEach(id => g.action('a', {t: 'grab', id}))
+    sim.setPlayer('a', {x: 6, y: 0, z: 6})
+    sim.setPlayer('b', {x: 6, y: 0, z: 7.4})
+    expect(sim.carried('a')).toBe(4)
+    g.action('b', {t: 'kick', d: {x: 0, y: 0, z: -1}})
+    expect(sim.carried('a')).toBe(0)
+    pass(700)
+    g.action('b', {t: 'kick', d: {x: 0, y: 0, z: -1}}) // щойно вдарений недоторканний
+    expect(kicks).toEqual(['a', null])
+    pass(1500)
+    expect(sim.total()).toBe(30)
+  })
   it('золото того, хто вийшов, лишається на платформі', async () => {
     const {g, sim, pass} = await setup()
     sim.setPlayer('a', {x: 2, y: 0, z: 6.5})

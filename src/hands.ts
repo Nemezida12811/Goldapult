@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import {skins} from './character'
+import {KICK_LEN, kickAngle, skins} from './character'
 import {GoldStack} from './gold'
 import {PLAYER_COLORS} from './textures'
 
@@ -12,6 +12,8 @@ export class Hands extends THREE.Group {
   private phase = 0
   private grab = 0
   private n = 0
+  private leg = new THREE.Group()
+  private kickT = 0
 
   constructor(color: number) {
     super()
@@ -40,6 +42,20 @@ export class Hands extends THREE.Group {
       this.arms.push(a)
       this.hold.add(a)
     }
+    // Нога для пінка: з'являється знизу лише під час удару
+    const pants = new THREE.MeshStandardMaterial({color: '#33405e', roughness: 0.85})
+    const boot = new THREE.MeshStandardMaterial({color: '#7a4a2c', roughness: 0.55})
+    const shin = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.075, 0.8, 18), pants)
+    shin.position.y = -0.42
+    const top = new THREE.Mesh(new THREE.CylinderGeometry(0.092, 0.088, 0.2, 18), boot)
+    top.position.y = -0.8
+    const foot = new THREE.Mesh(new THREE.CapsuleGeometry(0.085, 0.2, 6, 16), boot)
+    foot.rotation.x = Math.PI / 2
+    foot.position.set(0, -0.91, -0.1)
+    this.leg.add(shin, top, foot)
+    this.leg.position.set(0.16, -0.5, 0)
+    this.leg.visible = false
+    this.add(this.leg)
     this.gold.castShadow = false
     this.gold.scale.setScalar(0.28)
     this.hold.add(this.gold)
@@ -49,9 +65,16 @@ export class Hands extends THREE.Group {
   /** Замах: що довше тримаєш кидок, то далі руки відведені назад. */
   charge = 0
 
+  kick() {
+    this.kickT = KICK_LEN
+  }
+
   update(dt: number, speed: number, carry: number) {
     if (carry !== this.n) { this.grab = 1; this.n = carry }
     this.gold.setCount(carry)
+    this.kickT = Math.max(0, this.kickT - dt)
+    this.leg.visible = this.kickT > 0
+    this.leg.rotation.x = kickAngle(KICK_LEN - this.kickT)
     this.grab = Math.max(0, this.grab - dt * 6)
     this.k += ((carry ? 1 : 0) - this.k) * Math.min(1, dt * 12)
     const run = Math.min(1, speed / 6)
