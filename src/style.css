@@ -39,7 +39,9 @@ code{color:var(--ink);font-size:.8rem}
 .check input{width:22px;height:22px;margin:1px 0 0;accent-color:var(--gold)}
 .check small{display:block;color:var(--dim);font-size:.82rem}
 #settings{left:50%;transform:translate(-50%,-50%);z-index:5;background:#1e1030}
-#mode-info{font-size:.82rem}
+#start{position:sticky;bottom:0;z-index:1;box-shadow:0 0 0 6px #1e1030}
+#mode-info,#about-needs{font-size:.82rem}
+#extras{display:grid;gap:12px}
 #choice{left:50%;transform:translate(-50%,-50%);width:min(520px,calc(100vw - 28px));z-index:4;background:#1e1030}
 #choice-options{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 #choice-options button{min-height:62px;font-size:1.05rem}
@@ -90,6 +92,10 @@ body.touch #keys{display:none}
 #purse b{font:700 1.5rem/1.1 Unbounded,sans-serif;color:var(--gold);font-variant-numeric:tabular-nums}
 .score{display:grid;gap:2px}
 .score b{font:700 3.4rem/1 Unbounded,sans-serif;color:var(--gold)}
+#wind{position:absolute;left:50%;top:66%;width:74px;height:74px;margin:-37px;opacity:.55;transform:rotate(var(--a,0))}
+#wind path{fill:#fff3dc;stroke:#2a1238;stroke-width:2.5;stroke-linejoin:round}
+#wind.blowing{opacity:1}
+#wind.blowing path{fill:var(--gold)}
 #power{position:absolute;left:50%;top:calc(50% + 26px);width:120px;height:8px;margin-left:-60px;border-radius:4px;background:rgba(30,16,48,.75);overflow:hidden}
 #power i{display:block;height:100%;background:var(--gold);transform-origin:left;transform:scaleX(var(--k,0))}
 #touch{display:none}

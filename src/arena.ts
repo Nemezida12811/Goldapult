@@ -174,6 +174,7 @@ interface Ball {o: THREE.Mesh; v: THREE.Vector3; by: string; life: number}
 interface Drop {o: THREE.Mesh; from: THREE.Vector3; to: () => THREE.Vector3; t: number; done: () => void}
 
 const FLAKES = 900
+const STREAKS = 90
 
 /** Усе, що з'являється на платформі під час івентів. */
 export class Arena {
@@ -193,6 +194,10 @@ export class Arena {
   private drops: Drop[] = []
   private ballGeo = new THREE.SphereGeometry(0.13, 14, 10)
   private snowMat = std('#f4f9ff', 0.9, {emissive: '#9fc4ff', emissiveIntensity: 0.12})
+  private streaks: THREE.InstancedMesh
+  private gusts = Array.from({length: STREAKS}, () => ({x: 0, y: 0, z: 0, s: 0.7 + Math.random() * 0.6}))
+  private wind = 0 // напрямок
+  private gustK = 0
   private grow = {monkeys: 0, winter: 0, gulls: 0}
 
   constructor(scene: THREE.Scene, private particles: Particles) {
@@ -262,7 +267,11 @@ export class Arena {
     this.heart = new THREE.Mesh(new THREE.ExtrudeGeometry(hs, {depth: 0.08, bevelSize: 0.04, bevelThickness: 0.05, bevelSegments: 3}).translate(0, 0, -0.04), std('#ff3d6e', 0.3, {emissive: '#ff1e55', emissiveIntensity: 0.8}))
     this.heart.visible = false
 
-    this.root.add(this.grove, this.ice, this.pile, this.flakes, this.flock, this.cloud, this.heart)
+    this.streaks = new THREE.InstancedMesh(new THREE.BoxGeometry(0.022, 0.022, 2.6), new THREE.MeshBasicMaterial({color: '#fff1e2', transparent: true, opacity: 0, depthWrite: false}), STREAKS)
+    this.streaks.frustumCulled = false
+    this.streaks.visible = false
+    for (const g of this.gusts) Object.assign(g, {x: Math.random() * 40 - 20, y: 0.3 + Math.random() ** 1.6 * 7, z: Math.random() * 40 - 20})
+    this.root.add(this.streaks, this.grove, this.ice, this.pile, this.flakes, this.flock, this.cloud, this.heart)
     this.grove.visible = this.ice.visible = this.pile.visible = this.flakes.visible = this.flock.visible = this.cloud.visible = false
     scene.add(this.root)
   }
@@ -340,6 +349,35 @@ export class Arena {
     this.drops.push({o, from, to, t: 0, done})
   }
   gullAt(i: number) { return this.gulls[i % 2].position }
+
+  /** Смуги повітря летять за вітром. k: 0 — тихо, 1 — порив. */
+  blow(angle: number, k: number, dt: number) {
+    this.wind = angle
+    this.gustK += (k - this.gustK) * Math.min(1, dt * 5)
+    const m = this.streaks.material as THREE.MeshBasicMaterial
+    m.opacity = this.gustK * 0.5
+    this.streaks.visible = this.gustK > 0.02
+    if (!this.streaks.visible) return
+    const dx = Math.sin(this.wind)
+    const dz = Math.cos(this.wind)
+    const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), this.wind)
+    const mat = new THREE.Matrix4()
+    const one = new THREE.Vector3(1, 1, 1)
+    const p = new THREE.Vector3()
+    this.gusts.forEach((g, i) => {
+      const v = 26 * g.s * (0.35 + this.gustK * 0.65) * dt
+      g.x += dx * v
+      g.z += dz * v
+      // Вилетіла за край — повертається з навітряного боку
+      if (g.x * dx + g.z * dz > 21) {
+        const side = Math.random() * 40 - 20
+        g.x = -dx * 21 + dz * side
+        g.z = -dz * 21 - dx * side
+      }
+      this.streaks.setMatrixAt(i, mat.compose(p.set(g.x, g.y, g.z), q, one))
+    })
+    this.streaks.instanceMatrix.needsUpdate = true
+  }
 
   /** hit: у кого влучила сніжка в цій точці. */
   update(dt: number, time: number, hit: (p: THREE.Vector3, by: string) => boolean) {

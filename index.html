@@ -18,6 +18,7 @@
   <div id="event" hidden></div>
   <div id="rage" hidden><b id="rage-text"></b></div>
   <div id="dot" hidden></div>
+  <div id="wind" hidden><svg viewBox="0 0 48 48" aria-hidden="true"><path d="M24 3 43 28H31v17H17V28H5z"/></svg></div>
   <div id="power" hidden><i></i></div>
   <div id="warn" role="status"></div>
   <div id="bottom">
@@ -55,6 +56,11 @@
     <label class="row"><span data-i="mode">Режим</span><select id="mode"><option value="classic" data-i="classic">Класичний</option><option value="ranked" data-i="ranked">Ймовірність</option><option value="traitor" disabled data-i="traitor">Зрадник (в розробці)</option></select></label>
     <p id="mode-info"></p>
     <label class="row"><span data-i="rounds">Раундів</span><select id="rounds"><option>5</option><option selected>8</option><option>12</option><option>20</option></select></label>
+    <div id="extras">
+      <label class="row"><span data-i="events">Івенти</span><select id="events"><option value="0" data-i="never">вимкнено</option><option value="1" data-i="every1">кожен раунд</option><option value="2" data-i="everyN" data-n="2">кожен 2-й раунд</option><option value="3" selected data-i="everyN" data-n="3">кожен 3-й раунд</option><option value="4" data-i="everyN" data-n="4">кожен 4-й раунд</option><option value="5" data-i="everyN" data-n="5">кожен 5-й раунд</option><option value="6" data-i="everyN" data-n="6">кожен 6-й раунд</option></select></label>
+      <label class="row"><span data-i="aboutRounds">Питання про гравців</span><select id="abouts"><option value="0" data-i="never">вимкнено</option><option value="1" data-i="every1">кожен раунд</option><option value="2" data-i="everyN" data-n="2">кожен 2-й раунд</option><option value="3" data-i="everyN" data-n="3">кожен 3-й раунд</option><option value="4" selected data-i="everyN" data-n="4">кожен 4-й раунд</option><option value="5" data-i="everyN" data-n="5">кожен 5-й раунд</option><option value="6" data-i="everyN" data-n="6">кожен 6-й раунд</option></select></label>
+      <p id="about-needs" data-i="aboutNeeds">Для питань про гравців треба щонайменше двоє.</p>
+    </div>
     <label class="row"><span data-i="startGold">Золота на старті</span><select id="gold"><option>20</option><option selected>30</option><option>40</option></select></label>
     <label class="row"><span data-i="time">Час на відповідь</span><select id="seconds"><option value="30" data-i="sec" data-n="30">30 с</option><option value="45" data-i="sec" data-n="45">45 с</option><option value="60" selected data-i="sec" data-n="60">60 с</option><option value="90" data-i="sec" data-n="90">90 с</option></select></label>
     <label class="row"><span data-i="endsBy">Раунд завершує</span><select id="button"><option value="all" data-i="endsAll">усі натиснули</option><option value="any" data-i="endsAny">натиснув будь-хто</option></select></label>
@@ -88,7 +94,7 @@
   <div>
     <p data-i="event">Івент</p>
     <button data-test="crush" type="button" data-i="crush">Симпатія</button><button data-test="monkeys" type="button" data-i="monkeys">Мавпи</button>
-    <button data-test="winter" type="button" data-i="winter">Зима</button><button data-test="gulls" type="button" data-i="gulls">Чайки</button>
+    <button data-test="winter" type="button" data-i="winter">Зима</button><button data-test="gulls" type="button" data-i="gulls">Чайки</button><button data-test="wind" type="button" data-i="wind">Вітер</button>
     <button data-test="none" type="button" data-i="noEvent">Без івенту</button><button data-test="about" type="button" data-i="aboutPlayer">Питання про гравця</button>
     <p data-i="roundWord">Раунд</p>
     <button data-test="cut" type="button" data-i="cutRopes">Різати мотузки</button><button data-test="next" type="button" data-i="nextRound">Наступний раунд</button>

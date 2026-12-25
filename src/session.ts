@@ -58,6 +58,7 @@ export class Session {
       s.game.onFx = f => {
         s.net.send('fx', f)
         on.fx(f)
+        if (f.t === 'wind') s.bots.forEach(b => b.blow(f.a))
       }
     }
     s.net = mode === 'solo' ? offline() : await connect(code, {

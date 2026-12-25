@@ -1,11 +1,11 @@
-import {PALMS, PEEL_FLIGHT, freeFloor, type P3} from './layout'
+import {PALMS, PEEL_FLIGHT, WIND_EVERY, freeFloor, type P3} from './layout'
 import {CATS, type CatId} from './quiz'
 import {aboutQuestions, shuffled, shuffleOptions, type AboutQuestion, type Question, type Ref} from './questions'
 
 /** classic: івенти й питання про гравців; ranked: «Ймовірність», варіанти за місцями. */
 export type Mode = 'classic' | 'ranked'
-export type EventKind = 'crush' | 'monkeys' | 'winter' | 'gulls'
-export const EVENTS: EventKind[] = ['crush', 'monkeys', 'winter', 'gulls']
+export type EventKind = 'crush' | 'monkeys' | 'winter' | 'gulls' | 'wind'
+export const EVENTS: EventKind[] = ['crush', 'monkeys', 'winter', 'gulls', 'wind']
 /** about — гравець потай відповідає на питання про себе. */
 /** pick — черговий гравець вибирає категорію. */
 export type Phase = 'lobby' | 'pick' | 'about' | 'question' | 'cut' | 'result' | 'end'
@@ -56,6 +56,8 @@ export interface Settings {
   seconds: number
   gold: number
   button: 'all' | 'any'
+  eventEvery: number // івент кожен N-й раунд, 0 — ніколи
+  aboutEvery: number // питання про гравця кожен N-й раунд, 0 — ніколи
 }
 
 export type Action =
@@ -71,6 +73,7 @@ export type Action =
 export type Fx =
   | {t: 'peel'; id: number; m: number; x: number; z: number}
   | {t: 'poop'; g: number; id: string}
+  | {t: 'wind'; a: number} // куди дме: (sin a, cos a)
 
 /** Удар ногою, про який дізнаються всі: хто, кого зачепив, куди. */
 export interface Kick {
@@ -118,8 +121,8 @@ export const ABOUT_TIME = 25_000
 export const PICK_TIME = 15_000
 /** Складність за раундом: перша третина гри легка, друга середня, третя складна. */
 export const levelOf = (round: number, rounds: number) => Math.min(3, 1 + Math.floor((3 * (round - 1)) / Math.max(1, rounds)))
-export const EVENT_EVERY = 3
-export const ABOUT_EVERY = 4
+/** Чи припадає на цей раунд те, що буває кожен every-й раз. */
+export const isTurn = (round: number, every: number) => every > 0 && round % every === 0
 export const POOP_EVERY = 5000
 const PEEL_EVERY = 1700
 const MAX_PEELS = 16
@@ -137,7 +140,7 @@ export type TestNote = 'tStart' | 'tCrush' | 'tAbout' | 'tWait' | 'tNothing' | '
 export class Game {
   phase: Phase = 'lobby'
   players = new Map<string, Player>()
-  settings: Settings = {mode: 'classic', tester: false, rounds: 8, seconds: 60, gold: 30, button: 'all'}
+  settings: Settings = {mode: 'classic', tester: false, rounds: 8, seconds: 60, gold: 30, button: 'all', eventEvery: 3, aboutEvery: 4}
   private source: Question[] = []
   private used = new Set<Question>() // не повторюємо, поки є нові
   private pick: {id: string; cats: CatId[]; at: number} | null = null
@@ -338,7 +341,7 @@ export class Game {
   private pickEvent(): EventKind {
     if (!this.eventBag.length) this.eventBag = shuffled(EVENTS)
     // Симпатія має сенс щонайменше для двох
-    const i = this.eventBag.findIndex(e => e !== 'crush' || this.players.size - (this.round % ABOUT_EVERY === 0 ? 1 : 0) >= 2)
+    const i = this.eventBag.findIndex(e => e !== 'crush' || this.players.size - (isTurn(this.round, this.settings.aboutEvery) ? 1 : 0) >= 2)
     if (i < 0) { this.eventBag = []; return 'winter' }
     return this.eventBag.splice(i, 1)[0]
   }
@@ -363,6 +366,9 @@ export class Game {
     if (this.event === 'monkeys') {
       this.eventAt = now + PEEL_EVERY * (0.7 + Math.random() * 0.6)
       this.throwPeel()
+    } else if (this.event === 'wind') {
+      this.eventAt = now + WIND_EVERY
+      this.onFx?.({t: 'wind', a: Math.round(Math.random() * Math.PI * 200) / 100})
     } else if (this.event === 'gulls') {
       this.eventAt = now + POOP_EVERY
       const who = shuffled(this.active())[0]
@@ -544,8 +550,8 @@ export class Game {
     this.bonus = 0
     this.pausedLeft = null
     const classic = this.settings.mode === 'classic'
-    this.setEvent(classic && this.round % EVENT_EVERY === 0 ? this.pickEvent() : null)
-    if (classic && this.round % ABOUT_EVERY === 0 && this.players.size >= 2) this.startAbout()
+    this.setEvent(classic && isTurn(this.round, this.settings.eventEvery) ? this.pickEvent() : null)
+    if (classic && isTurn(this.round, this.settings.aboutEvery) && this.players.size >= 2) this.startAbout()
     else if (this.source[0].cat && this.players.size) this.startPick()
     else {
       this.current = this.draw()

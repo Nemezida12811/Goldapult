@@ -15,8 +15,8 @@ import {clearMess, mess} from './mess'
 import {defaultQuestions, parseQuestions, rankedQuestions, type Question} from './questions'
 import {CUT_FIRST, CUT_STEP, CUT_TOTAL, KICK_PAUSE, MAX_PLAYERS, RAGE_TIME, REVEAL, STAND_UP, type EventKind, type Fx, type GameState, type Kick, type Mode, type Player} from './rules'
 import {Session, type Pos} from './session'
-import {burning, fallTime, play, setVolume, sfx, sound, unlockAudio, type Clip, type Place, type Voice} from './sfx'
-import {BRAZIERS, BUTTON, EDGE_R, GRAVITY, PALMS, PERCH, SNOW_PILE, VAULT, freeFloor, throwSpeed, toLocal, toWorld, type P3} from './layout'
+import {burning, windGust, fallTime, play, setVolume, sfx, sound, unlockAudio, type Clip, type Place, type Voice} from './sfx'
+import {BRAZIERS, BUTTON, EDGE_R, GRAVITY, PALMS, PERCH, SNOW_PILE, VAULT, WIND_END, freeFloor, windSpeed, throwSpeed, toLocal, toWorld, type P3} from './layout'
 import {Stage, type Quality} from './stage'
 import {PLAYER_COLORS} from './textures'
 
@@ -201,6 +201,8 @@ function onKick(k: Kick) {
 
 let ambience: Voice | null = null
 let shownEvent: EventKind | null = null
+const wind = {a: 0, at: -9e9}
+const gust = () => (state?.event === 'wind' ? windSpeed(performance.now() - wind.at) : 0)
 
 function setEvent(e: EventKind | null) {
   if (e === shownEvent) return
@@ -219,6 +221,12 @@ function onFx(f: Fx) {
   if (f.t === 'peel') {
     stage.arena.throwPeel(f.id, f.m, f.x, f.z)
     sfx.toss()
+    return
+  }
+  if (f.t === 'wind') {
+    wind.a = f.a
+    wind.at = performance.now()
+    windGust()
     return
   }
   const c = chars.get(f.id)
@@ -275,6 +283,19 @@ function updateEvents(dt: number, time: number) {
     }
   }
   stage.arena.update(dt, time, snowHit)
+  const age = performance.now() - wind.at
+  const windy = state?.event === 'wind' && age < WIND_END && !isAuthor()
+  stage.arena.blow(wind.a, state?.event === 'wind' && age < WIND_END ? 0.3 + 0.7 * Math.min(1, gust() / 3) : 0, dt)
+  $('wind').hidden = !windy
+  if (windy) {
+    // Стрілка відносно погляду: вгору — від тебе, вниз — на тебе
+    const dx = Math.sin(wind.a)
+    const dz = Math.cos(wind.a)
+    const right = dx * Math.cos(input.yaw) - dz * Math.sin(input.yaw)
+    const ahead = -dx * Math.sin(input.yaw) - dz * Math.cos(input.yaw)
+    $('wind').style.setProperty('--a', `${Math.atan2(right, ahead)}rad`)
+    $('wind').classList.toggle('blowing', gust() > 0)
+  }
   if (ambience && state?.event === 'gulls') ambience.move(heard(stage.arena.gullAt(0)))
   stage.arena.showCloud(!!state?.author && ['question', 'cut', 'result'].includes(state.phase))
 }
@@ -326,8 +347,9 @@ function moveMe(dt: number) {
   const follow = ice ? 1 - Math.exp(-(Math.hypot(vx, vz) > 0.1 ? 2.6 : 1.3) * dt) : 1
   vel.x += (vx * 7 * grip - vel.x) * follow
   vel.z += (vz * 7 * grip - vel.z) * follow
-  me.p.x += (vel.x + push.x) * dt
-  me.p.z += (vel.z + push.z) * dt
+  const w = gust() * (me.p.y > 0.05 ? 1.5 : 1) // у стрибку зносить сильніше
+  me.p.x += (vel.x + push.x + Math.sin(wind.a) * w) * dt
+  me.p.z += (vel.z + push.z + Math.cos(wind.a) * w) * dt
   const drag = Math.exp(-(me.p.y > 0 ? 0.6 : ice ? 1.6 : 9) * dt)
   push.x *= drag
   push.z *= drag
@@ -712,6 +734,7 @@ function renderPanels() {
   $('lobby').hidden = state.phase !== 'lobby'
   $('host').hidden = !host
   $('wait').hidden = host
+  $('about-needs').hidden = state.players.length > 1 || $<HTMLSelectElement>('abouts').value === '0'
   $('count').textContent = t('count', {n: state.players.length, m: MAX_PLAYERS})
   $('tester').hidden = !host || !state.tester || state.phase === 'lobby' || state.phase === 'end'
   $('t-pause').textContent = t(state.paused ? 'resume' : 'pause')
@@ -865,6 +888,8 @@ $('start').onclick = () => {
     tester: $<HTMLInputElement>('tester-on').checked,
     rounds: +$<HTMLSelectElement>('rounds').value,
     gold: +$<HTMLSelectElement>('gold').value,
+    eventEvery: +$<HTMLSelectElement>('events').value,
+    aboutEvery: +$<HTMLSelectElement>('abouts').value,
     seconds: +$<HTMLSelectElement>('seconds').value,
     button: $<HTMLSelectElement>('button').value as 'all' | 'any',
   })
@@ -872,9 +897,17 @@ $('start').onclick = () => {
 const modeSelect = $<HTMLSelectElement>('mode')
 modeSelect.onchange = () => {
   $('mode-info').textContent = t(`${modeSelect.value as Mode}Info`)
-  $('custom-box').hidden = modeSelect.value === 'ranked'
+  $('custom-box').hidden = $('extras').hidden = modeSelect.value === 'ranked' // у «Ймовірності» цього нема
 }
 modeSelect.onchange(new Event('change'))
+
+// Частоту хост зазвичай лишає тією самою, тож пам'ятаємо її
+for (const id of ['events', 'abouts']) {
+  const s = $<HTMLSelectElement>(id)
+  const saved = store.get(id)
+  if (saved && [...s.options].some(o => o.value === saved)) s.value = saved
+  s.addEventListener('change', () => { store.set(id, s.value); renderPanels() })
+}
 
 // ---------- Панель тестера ----------
 

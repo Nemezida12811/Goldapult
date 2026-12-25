@@ -62,3 +62,12 @@ export function freeFloor(x: number, z: number) {
     return Math.abs(l.x) < 1.9 && l.z > -3.6 && l.z < 5
   })
 }
+
+/** Вітер: спершу попередження, далі порив. t — мс від оголошення напрямку, результат у м/с. */
+export const WIND_EVERY = 6500
+export const WIND_WARN = 1000
+export const WIND_END = 4000
+export function windSpeed(t: number) {
+  if (t < WIND_WARN || t > WIND_END) return 0
+  return 4.4 * Math.min(1, (t - WIND_WARN) / 350, (WIND_END - t) / 500)
+}

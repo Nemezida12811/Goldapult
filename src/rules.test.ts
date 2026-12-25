@@ -1,5 +1,5 @@
 import {describe, expect, it} from 'vitest'
-import {PLATE, VAULT, toLocal, toWorld} from './layout'
+import {PLATE, VAULT, WIND_WARN, windSpeed, toLocal, toWorld} from './layout'
 import {CARRY_MAX, GoldSim} from './physics'
 import {ukBank, aboutQuestions, defaultQuestions, parseQuestions, rankedQuestions, shuffleOptions} from './questions'
 import {CUT_TOTAL, Game, PICK_TIME, RESULT_TIME, levelOf, type Fx, type Kick, type Mode} from './rules'
@@ -11,12 +11,12 @@ import {CATS, quiz, type CatId} from './quiz'
 /** Без категорій раунд починається одразу з питання. */
 const plain = defaultQuestions.map(({cat: _, level: _l, ...q}) => q)
 
-async function setup(names = ['a', 'b'], button: 'all' | 'any' = 'all', gold = 30, mode: Mode = 'classic', rounds = 3, withCats = false) {
+async function setup(names = ['a', 'b'], button: 'all' | 'any' = 'all', gold = 30, mode: Mode = 'classic', rounds = 3, withCats = false, eventEvery = 3, aboutEvery = 4) {
   let t = 0
   const sim = await GoldSim.create()
   const g = new Game(sim, () => t)
   names.forEach(n => { g.join(n, n); sim.setPlayer(n, {x: 0, y: 0, z: 9}) })
-  g.start(mode === 'ranked' ? rankedQuestions : withCats ? defaultQuestions : plain, {mode, tester: true, rounds, seconds: 60, gold, button})
+  g.start(mode === 'ranked' ? rankedQuestions : withCats ? defaultQuestions : plain, {mode, tester: true, rounds, seconds: 60, gold, button, eventEvery, aboutEvery})
   const pass = (ms: number) => {
     for (let i = 0; i < ms; i += 50) { t += 50; sim.step(0.05); g.tick() }
   }
@@ -428,5 +428,44 @@ describe('категорії й складність', () => {
     expect(g.snapshot().pick!.id).toBe('b')
     g.leave('b')
     expect(g.phase).toBe('question')
+  })
+})
+
+describe('вітер', () => {
+  it('міняє напрямок і дає час зреагувати', async () => {
+    const {g, pass} = await setup()
+    const a: number[] = []
+    g.onFx = f => { if (f.t === 'wind') a.push(f.a) }
+    g.test('wind')
+    pass(27_000)
+    expect(a).toHaveLength(5)
+    expect(new Set(a).size).toBeGreaterThan(1)
+    expect(windSpeed(WIND_WARN - 1)).toBe(0)
+    // Хто просто стоїть у центрі, того один порив не здує з платформи
+    let d = 0
+    for (let t = 0; t < 6500; t += 10) d += windSpeed(t) * 0.01
+    expect(d).toBeGreaterThan(9)
+    expect(d).toBeLessThan(16)
+  })
+})
+
+describe('частота івентів і питань про гравців', () => {
+  const plan = async (event: number, about: number, names = ['a', 'b', 'c'], mode: Mode = 'classic') => {
+    const {g} = await setup(names, 'all', 30, mode, 7, false, event, about)
+    return Array.from({length: 6}, () => {
+      const r = `${g.event ? 'E' : ''}${g.phase === 'about' ? 'A' : ''}`
+      g.test('next')
+      return r
+    })
+  }
+  it('хост задає її окремо, нуль вимикає', async () => {
+    expect(await plan(2, 5)).toEqual(['', 'E', '', 'E', 'A', 'E'])
+    expect(await plan(0, 0)).toEqual(['', '', '', '', '', ''])
+    expect(await plan(1, 1)).toEqual(Array(6).fill('EA'))
+    expect(await plan(0, 1)).toEqual(Array(6).fill('A'))
+  })
+  it('наодинці питань про гравця нема, у «Ймовірності» нема нічого з цього', async () => {
+    expect(await plan(1, 1, ['a'])).toEqual(Array(6).fill('E'))
+    expect(await plan(1, 1, ['a', 'b'], 'ranked')).toEqual(Array(6).fill(''))
   })
 })

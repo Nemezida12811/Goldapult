@@ -173,6 +173,39 @@ function hiss(dur: number, freq: number, to: number, vol = 0.3, delay = 0) {
   s.start(t)
 }
 
+/** Порив вітру: наростає, виє й стихає. */
+export function windGust() {
+  if (!ctx) return
+  const k = newPitch()
+  const t = ctx.currentTime
+  const len = 4.2
+  const b = ctx.createBuffer(1, Math.ceil(ctx.sampleRate * len), ctx.sampleRate)
+  const d = b.getChannelData(0)
+  for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1
+  const s = ctx.createBufferSource()
+  s.buffer = b
+  const g = ctx.createGain()
+  g.gain.setValueAtTime(0.001, t)
+  g.gain.linearRampToValueAtTime(0.2, t + 1)
+  g.gain.linearRampToValueAtTime(0.75, t + 1.4)
+  g.gain.setValueAtTime(0.75, t + 3.3)
+  g.gain.linearRampToValueAtTime(0.001, t + len)
+  g.connect(master!)
+  for (const [f, q, v] of [[320, 1.2, 0.6], [720, 7, 0.9]]) {
+    const p = ctx.createBiquadFilter()
+    p.type = 'bandpass'
+    p.Q.value = q
+    p.frequency.setValueAtTime(f * 0.7 * k, t)
+    p.frequency.linearRampToValueAtTime(f * 1.25 * k, t + 1.6)
+    p.frequency.linearRampToValueAtTime(f * 1.05 * k, t + 2.6)
+    p.frequency.linearRampToValueAtTime(f * 0.6 * k, t + len)
+    const m = ctx.createGain()
+    m.gain.value = v
+    s.connect(p).connect(m).connect(g)
+  }
+  s.start(t)
+}
+
 /** k — множник частоти, один на весь звук, щоб мелодія не розсипалась. */
 const synth = {
   clink: (k: number) => { tone((1900 + Math.random() * 500) * k, 0.16, 'triangle', 0.12); tone(3100 * k, 0.1, 'sine', 0.05) },

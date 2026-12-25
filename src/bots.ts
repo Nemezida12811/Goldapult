@@ -1,4 +1,4 @@
-import {EDGE_R, PEEL_FLIGHT, PERCH, freeFloor, type P3} from './layout'
+import {EDGE_R, PEEL_FLIGHT, PERCH, freeFloor, windSpeed, type P3} from './layout'
 import type {Game, Kick} from './rules'
 
 /** Прості боти для режиму тестера: гуляють, падають, ковзаються й кидають сніжки. */
@@ -11,12 +11,14 @@ export class Bot {
   private stun = 0
   private rest = 0
   private snowIn = 3
+  private wind = {a: 0, at: -9e9}
   private slipAsked = new Map<number, number>()
 
   constructor(readonly id: string, n: number) {
     this.p = {x: n * 2 - 4, y: 0, z: 9.8}
     this.goal = {...this.p}
   }
+  blow(a: number) { this.wind = {a, at: performance.now()} }
   hit(k: Kick) {
     const f = k.slip ? 3 : 6.5 * (k.strong ? 5 : 1)
     this.push = {x: k.x * f, z: k.z * f}
@@ -52,8 +54,9 @@ export class Bot {
         if (!freeFloor(this.p.x + (vx / 3.4) * 0.7, this.p.z + (vz / 3.4) * 0.7) && freeFloor(this.p.x, this.p.z)) this.wander()
       }
     }
-    this.p.x += (vx + this.push.x) * dt
-    this.p.z += (vz + this.push.z) * dt
+    const w = game.event === 'wind' ? windSpeed(performance.now() - this.wind.at) : 0
+    this.p.x += (vx + this.push.x + Math.sin(this.wind.a) * w) * dt
+    this.p.z += (vz + this.push.z + Math.cos(this.wind.a) * w) * dt
     const k = Math.exp(-(this.p.y > 0 ? 0.6 : 9) * dt)
     this.push.x *= k
     this.push.z *= k

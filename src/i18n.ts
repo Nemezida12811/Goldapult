@@ -3,14 +3,15 @@ import {ru} from './lang/ru'
 import {ui} from './lang/ui'
 import {ukBank, type Bank, type Ref} from './questions'
 import {CATS, quiz, type CatId} from './quiz'
+import {rankedItems} from './ranked'
 
 export type Lang = 'uk' | 'en' | 'ru'
 export type Key = keyof typeof ui
 export const LANGS: Lang[] = ['uk', 'en', 'ru']
 export const banks: Record<Lang, Bank> = {
   uk: ukBank,
-  en: {...en, classic: quiz.map(e => e.rows[1])},
-  ru: {...ru, classic: quiz.map(e => e.rows[2])},
+  en: {...en, classic: quiz.map(e => e.rows[1]), ranked: rankedItems.map(e => e.rows[1])},
+  ru: {...ru, classic: quiz.map(e => e.rows[2]), ranked: rankedItems.map(e => e.rows[2])},
 }
 export let lang: Lang = 'uk'
 
