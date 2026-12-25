@@ -41,7 +41,17 @@ export type Action =
   | {t: 'press'}
 
 /** Удар ногою, про який дізнаються всі: хто, кого зачепив, куди. */
-export interface Kick {by: string; hit: string | null; gold: boolean; x: number; z: number}
+export interface Kick {
+  by: string
+  hit: string | null
+  gold: boolean
+  x: number
+  z: number
+  times: number // котре це падіння гравця hit за останні 30 секунд
+  rage: boolean // hit розлютився: горить і не боїться пінків
+  strong: boolean // удар розлюченого, уп'ятеро сильніший
+  immune: string | null // хто встояв, бо горить
+}
 
 /** Те, що правилам треба від фізики. */
 export interface Gold {
@@ -68,6 +78,10 @@ export const CUT_SNAP = 480 // замах сокири
 export const CUT_TOTAL = CUT_FIRST + CUT_STEP * 2 + 2800
 export const RESULT_TIME = 6000
 export const KICK_PAUSE = 550
+export const DOWNS_WINDOW = 30_000
+export const DOWNS_TO_RAGE = 6
+export const RAGE_TIME = 10_000 // відлік від моменту, коли підвівся
+export const STAND_UP = 2500 // скільки лежить після удару
 const SAFE_AFTER_HIT = 3500 // встигнути підвестися й відійти, щоб гравця не можна було буцати без упину
 
 /** Хід гри. Працює лише в браузері хоста, золото спільне для всіх. */
@@ -87,6 +101,9 @@ export class Game {
   private seen = ''
   private kickAt = new Map<string, number>()
   private safeUntil = new Map<string, number>()
+  private downs = new Map<string, number[]>()
+  private rageUntil = new Map<string, number>()
+  private charged = new Set<string>()
   onKick?: (k: Kick) => void
   dirty = true
 
@@ -110,6 +127,7 @@ export class Game {
 
   leave(id: string) {
     this.gold.removePlayer(id)
+    for (const m of [this.downs, this.rageUntil, this.charged, this.safeUntil, this.kickAt]) m.delete(id)
     if (!this.players.delete(id)) return
     this.dirty = true
     if (this.phase === 'question') this.checkReady()
@@ -164,12 +182,24 @@ export class Game {
     const dir = {x: d.x / len, y: 0, z: d.z / len}
     const r = this.gold.kick(id, dir, this.phase === 'question')
     let {hit} = r
-    if (hit && now < (this.safeUntil.get(hit) ?? 0)) hit = null
+    const immune = hit && now < (this.rageUntil.get(hit) ?? 0) ? hit : null
+    if (hit && (immune || now < (this.safeUntil.get(hit) ?? 0))) hit = null
+    let times = 0
+    let rage = false
+    const strong = !!hit && this.charged.delete(id)
     if (hit) {
       this.safeUntil.set(hit, now + SAFE_AFTER_HIT)
+      const recent = [...(this.downs.get(hit) ?? []).filter(t => now - t < DOWNS_WINDOW), now]
+      times = recent.length
+      rage = times >= DOWNS_TO_RAGE
+      this.downs.set(hit, rage ? [] : recent)
+      if (rage) {
+        this.rageUntil.set(hit, now + STAND_UP + RAGE_TIME)
+        this.charged.add(hit)
+      }
       if (this.gold.dropCarried(hit, dir)) this.dirty = true
     }
-    this.onKick?.({by: id, hit, gold: r.gold, x: dir.x, z: dir.z})
+    this.onKick?.({by: id, hit, gold: r.gold, x: dir.x, z: dir.z, times, rage, strong, immune})
   }
 
   tick() {

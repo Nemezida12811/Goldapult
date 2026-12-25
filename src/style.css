@@ -32,6 +32,20 @@ button:disabled{opacity:.5;cursor:default}
 summary{cursor:pointer}
 details p{font-size:.82rem;margin:8px 0}
 code{color:var(--ink);font-size:.8rem}
+.slide{grid-template-columns:1fr auto;align-items:center}
+.slide input{grid-column:1/-1;padding:0;height:26px;accent-color:var(--gold);background:none;border:0}
+.slide output{color:var(--gold);font-weight:700;font-variant-numeric:tabular-nums}
+.check{grid-template-columns:auto 1fr;gap:12px;align-items:start;color:var(--ink)}
+.check input{width:22px;height:22px;margin:1px 0 0;accent-color:var(--gold)}
+.check small{display:block;color:var(--dim);font-size:.82rem}
+#settings{left:50%;transform:translate(-50%,-50%);z-index:5;background:#1e1030}
+#rage{position:absolute;inset:0;box-shadow:inset 0 0 60px 6px rgba(255,90,10,.5),inset 0 14px 60px rgba(255,170,30,.35);animation:burn .33s infinite alternate ease-in-out}
+#rage.weak{box-shadow:none}
+#rage b{position:absolute;left:50%;bottom:120px;transform:translateX(-50%);white-space:nowrap;padding:7px 16px;border-radius:9px;background:#ff7a1f;color:#2c1503}
+body.touch #rage b{bottom:290px}
+@keyframes burn{to{box-shadow:inset 0 0 80px 12px rgba(255,110,20,.55),inset 0 26px 74px rgba(255,190,50,.4)}}
+#rage.weak{animation:none}
+@media (prefers-reduced-motion:reduce){#rage{animation:none}}
 #hud{position:fixed;inset:0;pointer-events:none}
 #hud button{pointer-events:auto}
 #question{position:absolute;top:14px;left:50%;transform:translateX(-50%);width:min(600px,calc(100vw - 380px));text-align:center;background:rgba(30,16,48,.88);border-radius:10px;padding:9px 16px;font-weight:600;transition:opacity .2s}

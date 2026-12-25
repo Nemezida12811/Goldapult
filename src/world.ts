@@ -86,6 +86,7 @@ export class World {
   scene = new THREE.Scene()
   sun: THREE.DirectionalLight
   private sky: THREE.Mesh
+  private sea: THREE.Mesh
   private clouds: THREE.ShaderMaterial
   private flames: {sprite: THREE.Sprite; light?: THREE.PointLight; seed: number}[] = []
   private islands: {o: THREE.Object3D; y: number; s: number}[] = []
@@ -131,7 +132,7 @@ export class World {
           gl_FragColor=vec4(pow(c,vec3(1.25))*.62,1.);
         }`,
     })
-    const sea = new THREE.Mesh(new THREE.CircleGeometry(415, 64).rotateX(-Math.PI / 2), this.clouds)
+    const sea = (this.sea = new THREE.Mesh(new THREE.CircleGeometry(415, 64).rotateX(-Math.PI / 2), this.clouds))
     sea.position.y = -26
     scene.add(sea)
 
@@ -205,6 +206,8 @@ export class World {
   }
 
   update(t: number, camera: THREE.Camera) {
+    // Хто падає, той ніколи не долетить до хмар: вони відступають униз разом із ним
+    this.sea.position.y = Math.min(-26, camera.position.y - 24)
     this.clouds.uniforms.t.value = t
     this.sky.position.copy(camera.position)
     for (const f of this.flames) {

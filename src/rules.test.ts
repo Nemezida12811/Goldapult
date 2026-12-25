@@ -2,7 +2,8 @@ import {describe, expect, it} from 'vitest'
 import {PLATE, VAULT, toLocal, toWorld} from './layout'
 import {CARRY_MAX, GoldSim} from './physics'
 import {defaultQuestions, parseQuestions, shuffleOptions} from './questions'
-import {CUT_TOTAL, Game, RESULT_TIME} from './rules'
+import {CUT_TOTAL, Game, RESULT_TIME, type Kick} from './rules'
+import {shiftPitch} from './sfx'
 
 async function setup(names = ['a', 'b'], button: 'all' | 'any' = 'all', gold = 30) {
   let t = 0
@@ -111,6 +112,47 @@ describe('фізика золота', () => {
     expect(kicks).toEqual(['a', null])
     pass(1500)
     expect(sim.total()).toBe(30)
+  })
+  it('шосте падіння за 30 секунд вмикає рейдж, а наступний пінок уп’ятеро сильніший', async () => {
+    const {g, sim, pass} = await setup()
+    const log: Kick[] = []
+    g.onKick = k => log.push(k)
+    sim.setPlayer('a', {x: 6, y: 0, z: 6})
+    sim.setPlayer('b', {x: 6, y: 0, z: 7.4})
+    const hit = () => g.action('b', {t: 'kick', d: {x: 0, y: 0, z: -1}})
+    for (let i = 0; i < 6; i++) { hit(); pass(3600) }
+    expect(log.map(k => k.times)).toEqual([1, 2, 3, 4, 5, 6])
+    expect(log.map(k => k.rage)).toEqual([false, false, false, false, false, true])
+    hit() // горить: не падає
+    expect(log.at(-1)).toMatchObject({hit: null, immune: 'a'})
+    g.action('a', {t: 'kick', d: {x: 0, y: 0, z: 1}})
+    expect(log.at(-1)).toMatchObject({hit: 'b', strong: true, times: 1})
+    pass(9200) // імунітет минув, відлік падінь почався знову
+    hit()
+    expect(log.at(-1)).toMatchObject({hit: 'a', times: 1, rage: false})
+    pass(3600)
+    g.action('a', {t: 'kick', d: {x: 0, y: 0, z: 1}})
+    expect(log.at(-1)).toMatchObject({hit: 'b', strong: false})
+  })
+  it('старі падіння за межами 30 секунд не рахуються', async () => {
+    const {g, sim, pass} = await setup()
+    const n: number[] = []
+    g.onKick = k => n.push(k.times)
+    sim.setPlayer('a', {x: 6, y: 0, z: 6})
+    sim.setPlayer('b', {x: 6, y: 0, z: 7.4})
+    for (const wait of [16_000, 16_000, 0]) { g.action('b', {t: 'kick', d: {x: 0, y: 0, z: -1}}); pass(wait) }
+    expect(n).toEqual([1, 2, 2])
+  })
+  it('зміна тону не змінює тривалості', () => {
+    const r = 8000
+    const src = Float32Array.from({length: r}, (_, i) => Math.sin((2 * Math.PI * 200 * i) / r))
+    const crossings = (a: Float32Array) => a.reduce((n, v, i) => n + (i && v >= 0 !== a[i - 1] >= 0 ? 1 : 0), 0)
+    for (const k of [0.5, 1.9]) {
+      const out = shiftPitch(src, k, r)
+      expect(out.length).toBe(r)
+      expect(crossings(out) / crossings(src)).toBeGreaterThan(k * 0.8)
+      expect(crossings(out) / crossings(src)).toBeLessThan(k * 1.2)
+    }
   })
   it('золото того, хто вийшов, лишається на платформі', async () => {
     const {g, sim, pass} = await setup()

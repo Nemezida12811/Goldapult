@@ -1,19 +1,32 @@
+import ayUrl from './sounds/ay.mp3'
 import downUrl from './sounds/down.mp3'
+import rareUrl from './sounds/fall-rare.mp3'
 import fallUrl from './sounds/fall.mp3'
 import kickUrl from './sounds/kick.mp3'
+import rageUrl from './sounds/rage.mp3'
 
-/** Удар, падіння й голос лежачого — записи з src/sounds, решта звуків синтезується. */
-const files = {kick: kickUrl, fall: fallUrl, down: downUrl}
-type Clip = keyof typeof files
+/** Записи з src/sounds та їхня гучність. Решта звуків синтезується. */
+const files = {
+  kick: [kickUrl, 0.95], fall: [fallUrl, 0.6], rare: [rareUrl, 1.5], ay: [ayUrl, 0.6], down: [downUrl, 0.6], rage: [rageUrl, 2.4],
+} as const
+export type Clip = keyof typeof files
 const clips: Partial<Record<Clip, AudioBuffer>> = {}
 let ctx: AudioContext | null = null
 let master: GainNode | null = null
-export const sound = {on: true}
 
-export function setSound(on: boolean) {
-  sound.on = on
-  if (master) master.gain.value = on ? 1 : 0
+/** volume 0..1; wild — випадкова висота кожного звуку від -90% до +90%. */
+export const sound = {volume: 1, wild: false}
+export function setVolume(v: number) {
+  sound.volume = v
+  if (master && ctx) master.gain.setTargetAtTime(v * v, ctx.currentTime, 0.015) // квадрат ближчий до слуху
 }
+/** У скільки разів змінити частоту наступного звуку. */
+const newPitch = () => (sound.wild ? 0.1 + Math.random() * 1.8 : 1)
+
+/** near: 1 — просто поруч, 0 — нечутно; pan: -1 ліворуч, 1 праворуч. */
+export interface Place {near: number; pan: number}
+export interface Voice {move(at: Place): void; stop(): void}
+const silent: Voice = {move() {}, stop() {}}
 
 async function load(url: string) {
   // Дрібні файли Vite вбудовує як data:, їх розбираємо самі, без мережі
@@ -23,49 +36,115 @@ async function load(url: string) {
   return r.arrayBuffer()
 }
 
-/** near: 1 — просто поруч, 0 — нечутно; pan: -1 ліворуч, 1 праворуч. Повертає функцію, що глушить звук. */
-export interface Place {near: number; pan: number}
-function clip(name: Clip, at: Place, vol: number, spare: () => void): () => void {
-  if (!ctx || !master || !sound.on) return () => {}
-  const buffer = clips[name]
-  if (!buffer) { spare(); return () => {} } // запис ще вантажиться
-  const src = ctx.createBufferSource()
-  const g = ctx.createGain()
-  const p = ctx.createStereoPanner()
-  src.buffer = buffer
-  g.gain.value = vol * at.near
-  p.pan.value = at.pan
-  src.connect(g).connect(p).connect(master)
-  src.start()
-  return () => {
-    if (!ctx) return
-    g.gain.setTargetAtTime(0, ctx.currentTime, 0.04)
-    src.stop(ctx.currentTime + 0.25)
-  }
-}
-
 export function unlockAudio() {
   try {
     if (!ctx) {
       ctx = new AudioContext()
       master = ctx.createGain()
-      master.gain.value = sound.on ? 1 : 0
+      master.gain.value = sound.volume ** 2
       master.connect(ctx.destination)
       for (const k of Object.keys(files) as Clip[])
-        load(files[k]).then(b => ctx!.decodeAudioData(b)).then(b => { clips[k] = b }).catch(e => console.warn('[звук]', k, e))
+        load(files[k][0]).then(b => ctx!.decodeAudioData(b)).then(b => { clips[k] = b }).catch(e => console.warn('[звук]', k, e))
     }
     void ctx.resume()
   } catch { /* без звуку теж можна грати */ }
 }
 
+/**
+ * Змінює висоту, не чіпаючи тривалості: короткі шматочки читаються з іншою швидкістю
+ * й накладаються внапуск. Так падіння триває однаково за будь-якого тону.
+ */
+export function shiftPitch(src: Float32Array, k: number, rate: number): Float32Array {
+  const size = Math.round(rate * 0.07)
+  const hop = size >> 1
+  const out = new Float32Array(src.length)
+  for (let at = -hop; at < src.length; at += hop) {
+    for (let i = 0; i < size; i++) {
+      const o = at + i
+      if (o < 0 || o >= out.length) continue
+      const p = at + hop + (i - hop) * k // центр шматочка лишається на місці
+      const j = Math.floor(p)
+      if (j < 0 || j + 1 >= src.length) continue
+      const w = 0.5 - 0.5 * Math.cos((2 * Math.PI * i) / size)
+      out[o] += (src[j] + (src[j + 1] - src[j]) * (p - j)) * w
+    }
+  }
+  return out
+}
+function pitched(b: AudioBuffer, k: number) {
+  if (Math.abs(k - 1) < 0.02) return b
+  const n = ctx!.createBuffer(b.numberOfChannels, b.length, b.sampleRate)
+  for (let c = 0; c < b.numberOfChannels; c++) n.copyToChannel(shiftPitch(b.getChannelData(c), k, b.sampleRate) as Float32Array<ArrayBuffer>, c)
+  return n
+}
+
+function start(buffer: AudioBuffer, at: Place, vol: number, loop = false): Voice {
+  const src = ctx!.createBufferSource()
+  const g = ctx!.createGain()
+  const p = ctx!.createStereoPanner()
+  src.buffer = buffer
+  src.loop = loop
+  g.gain.value = vol * at.near
+  p.pan.value = at.pan
+  src.connect(g).connect(p).connect(master!)
+  src.start()
+  return {
+    move(a) {
+      g.gain.setTargetAtTime(vol * a.near, ctx!.currentTime, 0.08)
+      p.pan.setTargetAtTime(a.pan, ctx!.currentTime, 0.08)
+    },
+    stop() {
+      g.gain.setTargetAtTime(0, ctx!.currentTime, 0.05)
+      src.stop(ctx!.currentTime + 0.3)
+    },
+  }
+}
+export function play(name: Clip, at: Place): Voice {
+  const b = clips[name]
+  if (!ctx || !b) return silent
+  return start(pitched(b, newPitch()), at, files[name][1])
+}
+/** Довжини на випадок, якщо запис іще не завантажився. */
+const LENGTH = {fall: 2.43, rare: 1.88}
+export const fallTime = (rare: boolean) => clips[rare ? 'rare' : 'fall']?.duration ?? LENGTH[rare ? 'rare' : 'fall']
+
+/** Горіння: глухий гул і потріскування, по колу. */
+let fire: AudioBuffer | null = null
+export function burning(at: Place): Voice {
+  if (!ctx) return silent
+  if (!fire) {
+    const r = ctx.sampleRate
+    fire = ctx.createBuffer(1, r * 3, r)
+    const d = fire.getChannelData(0)
+    let low = 0
+    let mid = 0
+    for (let i = 0; i < d.length; i++) {
+      const n = Math.random() * 2 - 1
+      low += (n - low) * 0.02
+      mid += (n - mid) * 0.12
+      d[i] = low * 2.2 * (0.8 + 0.2 * Math.sin((i / d.length) * Math.PI * 14)) + mid * 0.18
+    }
+    for (let k = 0; k < 75; k++) {
+      const s = Math.floor(Math.random() * (d.length - 1500))
+      const len = 100 + Math.random() * 1200
+      const v = 0.15 + Math.random() ** 3 * 0.7
+      for (let i = 0; i < len; i++) d[s + i] += (Math.random() * 2 - 1) * v * Math.exp((-6 * i) / len)
+    }
+    // Плавний стик, щоб повтор не клацав
+    const f = Math.floor(r * 0.05)
+    for (let i = 0; i < f; i++) d[d.length - f + i] = d[d.length - f + i] * (1 - i / f) + d[i] * (i / f)
+  }
+  return start(pitched(fire, newPitch()), at, 0.8, true)
+}
+
 function tone(freq: number, dur: number, type: OscillatorType = 'sine', vol = 0.15, to = freq, delay = 0) {
-  if (!ctx || !sound.on) return
+  if (!ctx) return
   const t = ctx.currentTime + delay
   const o = ctx.createOscillator()
   const g = ctx.createGain()
   o.type = type
   o.frequency.setValueAtTime(freq, t)
-  o.frequency.exponentialRampToValueAtTime(Math.max(20, to), t + dur)
+  o.frequency.exponentialRampToValueAtTime(Math.max(5, to), t + dur)
   g.gain.setValueAtTime(vol, t)
   g.gain.exponentialRampToValueAtTime(0.0001, t + dur)
   o.connect(g).connect(master!)
@@ -73,7 +152,7 @@ function tone(freq: number, dur: number, type: OscillatorType = 'sine', vol = 0.
   o.stop(t + dur)
 }
 function hiss(dur: number, freq: number, to: number, vol = 0.3, delay = 0) {
-  if (!ctx || !sound.on) return
+  if (!ctx) return
   const t = ctx.currentTime + delay
   const b = ctx.createBuffer(1, Math.ceil(ctx.sampleRate * dur), ctx.sampleRate)
   const d = b.getChannelData(0)
@@ -91,19 +170,19 @@ function hiss(dur: number, freq: number, to: number, vol = 0.3, delay = 0) {
   s.start(t)
 }
 
-export const sfx = {
-  clink: () => { tone(1900 + Math.random() * 500, 0.16, 'triangle', 0.12); tone(3100, 0.1, 'sine', 0.05) },
-  swing: () => hiss(0.14, 700, 1900, 0.16),
-  kick: (at: Place) => clip('kick', at, 0.95, () => { tone(130, 0.16, 'sine', 0.45, 45); hiss(0.06, 1800, 500, 0.4) }),
-  down: (at: Place) => clip('down', at, 0.6, () => {}),
-  toss: () => hiss(0.22, 500, 1500, 0.2),
-  fall: (at: Place) => clip('fall', at, 0.6, () => tone(620, 1.1, 'sine', 0.12, 90)),
-  press: () => tone(220, 0.18, 'square', 0.09, 120),
-  round: () => [523, 659, 784].forEach((f, i) => tone(f, 0.3, 'triangle', 0.14, f, i * 0.11)),
-  drum: () => tone(95, 0.22, 'sine', 0.4, 48),
-  chop: () => { hiss(0.12, 3200, 700, 0.6); tone(150, 0.16, 'square', 0.12, 55) },
-  whoosh: () => hiss(0.8, 300, 1700, 0.45),
-  win: () => [523, 659, 784, 1047, 1319].forEach((f, i) => tone(f, 0.45, 'triangle', 0.15, f, i * 0.09)),
-  lose: () => [392, 330, 262].forEach((f, i) => tone(f, 0.4, 'sawtooth', 0.06, f * 0.94, i * 0.2)),
-  tick: () => tone(880, 0.06, 'square', 0.05),
+/** k — множник частоти, один на весь звук, щоб мелодія не розсипалась. */
+const synth = {
+  clink: (k: number) => { tone((1900 + Math.random() * 500) * k, 0.16, 'triangle', 0.12); tone(3100 * k, 0.1, 'sine', 0.05) },
+  swing: (k: number) => hiss(0.14, 700 * k, 1900 * k, 0.16),
+  toss: (k: number) => hiss(0.22, 500 * k, 1500 * k, 0.2),
+  press: (k: number) => tone(220 * k, 0.18, 'square', 0.09, 120 * k),
+  round: (k: number) => [523, 659, 784].forEach((f, i) => tone(f * k, 0.3, 'triangle', 0.14, f * k, i * 0.11)),
+  drum: (k: number) => tone(95 * k, 0.22, 'sine', 0.4, 48 * k),
+  chop: (k: number) => { hiss(0.12, 3200 * k, 700 * k, 0.6); tone(150 * k, 0.16, 'square', 0.12, 55 * k) },
+  whoosh: (k: number) => hiss(0.8, 300 * k, 1700 * k, 0.45),
+  win: (k: number) => [523, 659, 784, 1047, 1319].forEach((f, i) => tone(f * k, 0.45, 'triangle', 0.15, f * k, i * 0.09)),
+  lose: (k: number) => [392, 330, 262].forEach((f, i) => tone(f * k, 0.4, 'sawtooth', 0.06, f * k * 0.94, i * 0.2)),
+  tick: (k: number) => tone(880 * k, 0.06, 'square', 0.05),
+  shield: (k: number) => { tone(300 * k, 0.25, 'sawtooth', 0.08, 900 * k); hiss(0.2, 900 * k, 2600 * k, 0.25) },
 }
+export const sfx = Object.fromEntries(Object.entries(synth).map(([n, f]) => [n, () => f(newPitch())])) as Record<keyof typeof synth, () => void>

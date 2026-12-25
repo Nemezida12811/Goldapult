@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import {FONT, PLAYER_COLORS} from './textures'
+import {Flame} from './flame'
 import {GoldStack, goldMat} from './gold'
 
 export const skins = ['#f2c29b', '#e0a878', '#a86f4a', '#f6d2b3', '#7c4d33', '#efb68c', '#c98e63', '#f4cba6']
@@ -51,6 +52,10 @@ export class Character extends THREE.Group {
   private hitT = 0
   private fallSide = -1 // 1 — долілиць, -1 — на спину
   readonly label: THREE.Sprite
+  private flame = new Flame()
+  private heat = 0
+  /** 0 — не горить, 1 — рейдж, проміжне — тліє, поки не витратив сильний пінок. */
+  burn = 0
 
   constructor(name: string, colorIndex: number) {
     super()
@@ -106,6 +111,8 @@ export class Character extends THREE.Group {
     const smile = mesh(new THREE.TorusGeometry(0.08, 0.015, 6, 14, Math.PI), dark, 0, -0.1, 0.36)
     smile.rotation.set(-0.25, 0, Math.PI)
     this.head.add(smile, makeHat(colorIndex, color))
+    this.flame.position.y = -0.1
+    this.head.add(this.flame)
     this.torso.add(this.head)
 
     this.held.position.set(0, 0.12, 0.62)
@@ -170,8 +177,11 @@ export class Character extends THREE.Group {
     const fall = lying(DOWN_LEN - this.hitT)
     this.rig.rotation.x = this.fallSide * fall * Math.PI * 0.5
     this.rig.position.y += fall * 0.36
-    this.label.position.y = 2.65 - fall * 1.4
+    this.label.position.y = 2.65 - fall * 1.4 + this.heat * 0.95
     if (fall > 0.9) this.legs.forEach((l, i) => (l.rotation.x = Math.sin(time * 9 + i * 2) * 0.13)) // дриґає ногами
+    this.heat += (this.burn - this.heat) * Math.min(1, dt * 5)
+    this.flame.visible = this.heat > 0.02
+    this.flame.scale.set(2 * this.heat, 1.6 * this.heat, 2 * this.heat)
     this.carryK += ((this.held.count > 0 ? 1 : 0) - this.carryK) * Math.min(1, dt * 12)
     const c = this.carryK
     this.arms.forEach((a, i) => {
@@ -191,7 +201,7 @@ export class Character extends THREE.Group {
     this.label.material.map?.dispose()
     this.label.material.dispose()
     this.traverse(o => {
-      if (o instanceof THREE.Mesh && !(o instanceof THREE.InstancedMesh)) o.geometry.dispose()
+      if (o instanceof THREE.Mesh && !(o instanceof THREE.InstancedMesh) && !(o instanceof Flame)) o.geometry.dispose()
     })
   }
 }

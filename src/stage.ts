@@ -6,6 +6,7 @@ import {RenderPass} from 'three/examples/jsm/postprocessing/RenderPass.js'
 import {UnrealBloomPass} from 'three/examples/jsm/postprocessing/UnrealBloomPass.js'
 import {Board} from './board'
 import {Catapult} from './catapult'
+import {Flame} from './flame'
 import {Aim, GoldView, goldMat} from './gold'
 import * as L from './layout'
 import {SharpenShader} from './sharpen'
@@ -32,6 +33,8 @@ export class Stage {
   aim = new Aim()
   particles = new Particles()
   shake = 0
+  /** Одне світло на всі вогні: нові джерела змусили б перекомпілювати шейдери. */
+  private blaze = new THREE.PointLight('#ff7a22', 0, 9, 1.8)
   private composer: EffectComposer
   private bloom: UnrealBloomPass
   private sharpen: ShaderPass
@@ -85,7 +88,7 @@ export class Stage {
     this.cap.position.copy(BUTTON).setY(0.78)
     this.cap.add(dome)
     for (const m of [pallet, hoop, base, collar, dome]) m.castShadow = m.receiveShadow = true
-    scene.add(this.board, pallet, hoop, base, collar, this.cap, this.gold.mesh, this.aim.mesh, this.particles.points)
+    scene.add(this.blaze, this.board, pallet, hoop, base, collar, this.cap, this.gold.mesh, this.aim.mesh, this.particles.points)
 
     const target = new THREE.WebGLRenderTarget(4, 4, {type: THREE.HalfFloatType, samples: 4})
     this.composer = new EffectComposer(this.renderer, target)
@@ -160,6 +163,12 @@ export class Stage {
   puff(p: THREE.Vector3) {
     this.particles.burst(p.clone().setY(p.y + 0.9), DUST, 24, 3, 0.6, 1)
   }
+  burnAt(p: THREE.Vector3 | null, dt: number, time: number) {
+    this.blaze.intensity = p ? 11 + Math.sin(time * 19) * 2.5 : 0
+    if (!p) return
+    this.blaze.position.copy(p)
+    if (Math.random() < dt * 22) this.particles.emit(p, SPARK, 0.7, 0.9, 2.2, -1)
+  }
   celebrate(i: number) {
     const p = this.catapults[i].spot.setY(4)
     for (let k = 0; k < 110; k++) this.particles.emit(p, CONFETTI[k % 5], 7, 2.4, 4, 5)
@@ -167,6 +176,7 @@ export class Stage {
 
   update(dt: number, time: number, excited: boolean) {
     this.world.update(time, this.camera)
+    Flame.tick(time)
     this.catapults.forEach(c => c.update(dt, time))
     this.gold.update(dt, p => this.particles.emit(p, SPARK, 0.6, 0.6, 0, 2))
     this.particles.update(dt)

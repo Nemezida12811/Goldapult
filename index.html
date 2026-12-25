@@ -14,6 +14,7 @@
 <div id="hud" hidden>
   <div id="question"></div>
   <ol id="players"></ol>
+  <div id="rage" hidden><b id="rage-text"></b></div>
   <div id="dot" hidden></div>
   <div id="power" hidden><i></i></div>
   <div id="warn" role="status"></div>
@@ -25,7 +26,7 @@
     <span><b id="g-carry">0</b>у руках</span>
     <span><b id="g-bets">0</b>на катапультах</span>
   </div>
-  <div id="corner"><button id="mute" type="button"></button><button id="leave" type="button">Вийти</button></div>
+  <div id="corner"><button data-settings type="button">Налаштування</button><button id="leave" type="button">Вийти</button></div>
   <div id="touch">
     <div id="stick"><i></i></div>
     <div id="pads"><button data-k="use" type="button">Взяти</button><button data-k="jump" type="button">Стрибок</button><button data-k="kick" type="button">Пінок</button><button data-k="throw" type="button">Кинути</button></div>
@@ -39,7 +40,7 @@
   <button id="create" class="main" type="button">Створити кімнату</button>
   <form id="join"><label>Код кімнати<input id="code" maxlength="6" autocapitalize="characters" autocomplete="off" spellcheck="false"></label><button type="submit">Зайти</button></form>
   <button id="solo" type="button">Грати самому</button>
-  <label class="row">Графіка<select id="quality"><option value="auto">Авто</option><option value="high">Висока</option><option value="low">Низька</option></select></label>
+  <button data-settings type="button">Налаштування</button>
   <p id="status" role="status"></p>
 </main>
 
@@ -59,7 +60,7 @@
     </details>
     <button id="start" class="main" type="button">Почати гру</button>
   </div>
-  <p id="keys">WASD рух, миша огляд, E або ліва кнопка взяти, F або права кинути (тримай, щоб далі), R або коліщатко пінок, пробіл стрибок, V вид зі спини, Esc повертає курсор.</p>
+  <p id="keys">WASD рух, миша огляд, E або ліва кнопка взяти, F або права кинути (тримай, щоб далі), R або коліщатко пінок, пробіл стрибок, V вид зі спини, O налаштування, Esc повертає курсор.</p>
   <p id="wait">Чекаємо, поки хост почне гру. Можна побігати.</p>
 </section>
 
@@ -68,6 +69,15 @@
   <p class="score"><b id="saved">0</b><span id="of"></span></p>
   <button id="again" class="main" type="button">Ще одна гра</button>
   <p id="again-wait">Хост може запустити нову гру.</p>
+</section>
+
+<section id="settings" class="panel" role="dialog" aria-label="Налаштування" hidden>
+  <h2>Налаштування</h2>
+  <label class="slide">Гучність звуків<output id="volume-out"></output><input id="volume" type="range" min="0" max="100" step="5"></label>
+  <label class="slide">Швидкість миші<output id="mouse-out"></output><input id="mouse" type="range" min="10" max="400" step="5"></label>
+  <label class="check"><input id="wild" type="checkbox"><span>Різний тон звуків<small>Кожен звук матиме випадкову висоту, від −90% до +90%</small></span></label>
+  <label class="row">Графіка<select id="quality"><option value="auto">Авто</option><option value="high">Висока</option><option value="low">Низька</option></select></label>
+  <button data-settings class="main" type="button">Готово</button>
 </section>
 
 <script type="module" src="/src/main.ts"></script>

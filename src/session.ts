@@ -10,6 +10,7 @@ interface Events {
   pos(id: string, p: Pos): void
   gold(d: GoldPacket): void
   kick(k: Kick): void
+  fall(id: string, rare: boolean): void
   gone(id: string): void
   hostLost(): void
   full(): void
@@ -75,6 +76,8 @@ export class Session {
     this.net.send('pos', p.map(v => Math.round(v * 100) / 100))
     this.walk(this.net.selfId, p)
   }
+  /** Той, хто падає, сам вибирає крик, щоб усі почули однаковий. */
+  sendFall(rare: boolean) { this.net.send('fall', rare) }
   /** Хост рухає капсулу гравця у фізиці й помічає падіння. */
   private walk(id: string, p: Pos) {
     if (!this.game?.players.has(id)) return
@@ -131,7 +134,8 @@ export class Session {
       if (!Array.isArray(data) || data.length !== 4 || !data.every(Number.isFinite)) return
       this.on.pos(from, data as Pos)
       this.walk(from, data as Pos)
-    } else if (this.game) {
+    } else if (type === 'fall') this.on.fall(from, data === true)
+    else if (this.game) {
       if (type === 'hello' && !this.game.join(from, data)) this.net.send('full', 0, from)
       else if (type === 'act') this.game.action(from, data)
     } else if (type === 'state' && (!this.hostId || this.hostId === from) && Array.isArray(data?.players)) {

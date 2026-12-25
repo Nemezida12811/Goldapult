@@ -11,9 +11,9 @@ import {Character, DOWN_HIT, DOWN_LEN, lying} from './character'
 import {Hands} from './hands'
 import {Input} from './input'
 import {defaultQuestions, parseQuestions, type Question} from './questions'
-import {CUT_FIRST, CUT_STEP, CUT_TOTAL, KICK_PAUSE, MAX_PLAYERS, type GameState, type Kick, type Player} from './rules'
+import {CUT_FIRST, CUT_STEP, CUT_TOTAL, KICK_PAUSE, MAX_PLAYERS, RAGE_TIME, STAND_UP, type GameState, type Kick, type Player} from './rules'
 import {Session, type Pos} from './session'
-import {setSound, sfx, sound, unlockAudio, type Place} from './sfx'
+import {burning, fallTime, play, setVolume, sfx, sound, unlockAudio, type Clip, type Place, type Voice} from './sfx'
 import {BRAZIERS, BUTTON, EDGE_R, GRAVITY, VAULT, throwSpeed, toLocal, toWorld, type P3} from './layout'
 import {Stage, type Quality} from './stage'
 import {PLAYER_COLORS} from './textures'
@@ -48,6 +48,7 @@ let target = 0 // злиток, на який дивимось
 let repeat = 0
 let charge = -1 // секунди замаху, -1 = не замахуємось
 let falling = false
+let fallEnds = 0
 let stun = 0
 let kickReady = 0
 const push = {x: 0, z: 0} // розгін від чужого пінка
@@ -86,46 +87,93 @@ function heard(p: P3): Place {
 }
 const HERE: Place = {near: 1, pan: 0}
 
-/** Крик того, хто полетів із платформи. Чують усі. */
-const airborne = new Set<string>()
-const moans = new Map<string, () => void>()
-function watchFalls() {
-  for (const [id, c] of chars) {
-    if (c.position.y > -0.6) airborne.delete(id)
-    else if (!airborne.has(id)) {
-      airborne.add(id)
-      moans.get(id)?.()
-      sfx.fall(id === session?.net.selfId ? HERE : heard({x: c.position.x, y: 0, z: c.position.z}))
+const moans = new Map<string, Voice>()
+const placeOf = (id: string): Place => {
+  const c = chars.get(id)
+  return !c || id === session?.net.selfId ? HERE : heard(c.position)
+}
+/** Крик того, хто полетів із платформи. */
+function onFall(id: string, rare: boolean) {
+  const c = chars.get(id)
+  if (!c) return
+  moans.get(id)?.stop()
+  play(rare ? 'rare' : 'fall', id === session?.net.selfId ? HERE : heard({x: c.position.x, y: 0, z: c.position.z}))
+}
+
+/** Хто горить: до якого часу імунітет і чи лишився сильний пінок. */
+const rages = new Map<string, {until: number; strong: boolean; voice: Voice | null}>()
+function updateRage(dt: number, time: number, now: number) {
+  let hot: THREE.Vector3 | null = null
+  for (const [id, r] of rages) {
+    const c = chars.get(id)
+    const blazing = now < r.until
+    if (!c || (!blazing && !r.strong)) {
+      r.voice?.stop()
+      if (c) c.burn = 0
+      rages.delete(id)
+      continue
     }
+    c.burn = blazing ? 1 : 0.4
+    if (blazing) {
+      r.voice ??= burning(placeOf(id))
+      r.voice.move(placeOf(id))
+      hot = c.position.clone().setY(c.position.y + 2.2)
+    } else {
+      r.voice?.stop()
+      r.voice = null
+    }
+  }
+  stage.burnAt(hot, dt, time)
+  const mine = rages.get(session?.net.selfId ?? '')
+  const left = mine ? Math.ceil((mine.until - now) / 1000) : 0
+  $('rage').hidden = !mine
+  if (mine) {
+    $('rage').classList.toggle('weak', left <= 0)
+    const text = [left > 0 ? `Імунітет ${Math.min(left, RAGE_TIME / 1000)} с` : '', mine.strong ? 'Пінок ×5 (R)' : ''].filter(Boolean).join(' · ')
+    if ($('rage-text').textContent !== text) $('rage-text').textContent = text
   }
 }
 
 function onKick(k: Kick) {
   const mine = session?.net.selfId
   if (k.by !== mine) chars.get(k.by)?.kick()
-  const kicker = chars.get(k.by)
-  if ((k.hit || k.gold) && kicker) sfx.kick(k.by === mine || k.hit === mine ? HERE : heard(kicker.position))
+  if (k.hit || k.gold) play('kick', k.hit === mine ? HERE : placeOf(k.by))
+  if (k.strong) {
+    const r = rages.get(k.by)
+    if (r) r.strong = false
+  }
+  if (k.immune) {
+    const c = chars.get(k.immune)
+    sfx.shield()
+    if (c) stage.sparks(c.position.clone().setY(c.position.y + 1))
+    if (k.by === mine) say('Він горить, пінки не діють', 1300)
+  }
   if (!k.hit) return
-  const c = chars.get(k.hit)
+  const id = k.hit
+  const c = chars.get(id)
   if (c) {
-    const id = k.hit
     c.hurt(k.x, k.z)
     stage.puff(c.position)
-    setTimeout(() => {
+    if (k.rage) rages.set(id, {until: performance.now() + STAND_UP + RAGE_TIME, strong: true, voice: null})
+    // Перші два падіння мовчки, далі дедалі голосніше обурення
+    const cry: Clip | null = k.rage ? 'rage' : k.times >= 5 ? 'down' : k.times >= 3 ? 'ay' : null
+    if (cry) setTimeout(() => {
       if (chars.get(id) !== c || c.position.y < -0.3 || Math.hypot(c.position.x, c.position.z) > EDGE_R) return // полетів із платформи, там свій крик
-      moans.get(id)?.()
-      moans.set(id, sfx.down(id === mine ? HERE : heard(c.position)))
+      moans.get(id)?.stop()
+      moans.set(id, play(cry, placeOf(id)))
     }, DOWN_HIT * 1000)
   }
   if (k.hit !== mine || falling) return
-  push.x = k.x * 6.5
-  push.z = k.z * 6.5
-  me.vy = 4.6
+  const force = 6.5 * (k.strong ? 5 : 1)
+  push.x = k.x * force
+  push.z = k.z * force
+  me.vy = k.strong ? 7.5 : 4.6
   me.p.y = Math.max(me.p.y, 0.02)
   stun = DOWN_LEN
   charge = -1
-  stage.shake = 0.5
-  say(myPlayer()?.carry ? 'Пінок! Золото розсипалось' : 'Пінок!', 1300)
+  stage.shake = k.strong ? 1 : 0.5
+  if (k.rage) say('РЕЙДЖ! Імунітет і пінок ×5', 2600)
+  else say(myPlayer()?.carry ? 'Пінок! Золото розсипалось' : 'Пінок!', 1300)
 }
 
 function pushOut(c: P3, r: number) {
@@ -168,9 +216,14 @@ function moveMe(dt: number) {
     if (!falling) {
       falling = true
       stun = 0
+      const rare = Math.random() < RARE_FALL
+      fallEnds = performance.now() + fallTime(rare) * 1000 // летимо рівно стільки, скільки звучить крик
+      onFall(session!.net.selfId, rare)
+      session!.sendFall(rare)
       say(myPlayer()?.carry ? 'Ти впав, золото з рук пропало' : 'Ти впав', 2600)
     }
-    if (me.p.y < -27) {
+    me.vy = Math.max(me.vy, -24)
+    if (performance.now() >= fallEnds) {
       falling = false
       me.vy = push.x = push.z = 0
       me.p.set((Math.random() - 0.5) * 4, 4, 11)
@@ -208,6 +261,7 @@ function aimFrom() {
   eyePos.set(me.p.x, me.p.y + EYE, me.p.z)
 }
 
+const RARE_FALL = 0.1 // як часто звучить рідкісний крик
 const REACH = 3.4
 /** Взяти можна лише злиток, на який вказує точка посередині екрана. */
 function findTarget() {
@@ -309,9 +363,10 @@ function onState(s: GameState) {
 function removeChar(id: string) {
   const c = chars.get(id)
   if (!c) return
-  moans.get(id)?.()
+  moans.get(id)?.stop()
   moans.delete(id)
-  airborne.delete(id)
+  rages.get(id)?.voice?.stop()
+  rages.delete(id)
   c.removeFromParent()
   c.dispose()
   chars.delete(id)
@@ -477,11 +532,12 @@ async function enter(mode: 'host' | 'guest' | 'solo', code = '') {
       pos: (id, p: Pos) => {
         const c = chars.get(id)
         if (!c || id === session?.net.selfId) return
-        c.target.set(THREE.MathUtils.clamp(p[0], -40, 40), THREE.MathUtils.clamp(p[1], -40, 6), THREE.MathUtils.clamp(p[2], -40, 40))
+        c.target.set(THREE.MathUtils.clamp(p[0], -150, 150), THREE.MathUtils.clamp(p[1], -100, 6), THREE.MathUtils.clamp(p[2], -150, 150))
         c.targetYaw = p[3]
       },
       gold: d => stage.gold.apply(d, (p, why) => { if (why === 1) stage.sparks(p) }),
       kick: onKick,
+      fall: onFall,
       gone: removeChar,
       hostLost: () => say('Хост від’єднався. Чекаємо, чи повернеться', 60000),
       full: () => leave('Кімната заповнена: максимум 8 гравців.'),
@@ -575,10 +631,43 @@ $('start').onclick = () => {
 }
 $('again').onclick = () => session?.toLobby()
 
-const mute = () => ($('mute').textContent = sound.on ? 'Звук: так' : 'Звук: ні')
-sound.on = store.get('sound') !== 'off'
-mute()
-$('mute').onclick = () => { setSound(!sound.on); store.set('sound', sound.on ? 'on' : 'off'); mute() }
+// ---------- Налаштування ----------
+
+const settings = $('settings')
+let backTo = false // чи повертати захоплення миші після закриття
+function toggleSettings(on = settings.hidden) {
+  unlockAudio()
+  settings.hidden = !on
+  if (on) {
+    backTo = input.locked
+    input.unlock()
+  } else if (backTo) input.lock()
+}
+document.querySelectorAll<HTMLElement>('[data-settings]').forEach(b => (b.onclick = () => toggleSettings()))
+addEventListener('keydown', e => {
+  if (e.code === 'KeyO' && !e.repeat && !(e.target as HTMLElement).closest?.('input:not([type=range]):not([type=checkbox]),textarea')) toggleSettings()
+})
+
+/** Повзунок у відсотках, який пам'ятає значення. */
+function slider(id: string, start: number, apply: (v: number) => void) {
+  const i = $<HTMLInputElement>(id)
+  const saved = store.get(id)
+  i.value = `${saved === null || !Number.isFinite(+saved) ? start : +saved}`
+  const show = () => { $(`${id}-out`).textContent = `${i.value}%`; apply(+i.value / 100) }
+  i.oninput = () => { show(); store.set(id, i.value) }
+  show()
+  return i
+}
+slider('volume', store.get('sound') === 'off' ? 0 : 80, setVolume).onchange = () => { unlockAudio(); sfx.clink() }
+slider('mouse', 100, v => (input.speed = v))
+const wild = $<HTMLInputElement>('wild')
+wild.checked = sound.wild = store.get('wild') === 'on'
+wild.onchange = () => {
+  sound.wild = wild.checked
+  store.set('wild', wild.checked ? 'on' : 'off')
+  unlockAudio()
+  play('kick', HERE)
+}
 
 const quality = $<HTMLSelectElement>('quality')
 quality.value = store.get('quality') ?? 'auto'
@@ -629,7 +718,7 @@ function update(dt: number, now: number) {
       lastPos = now
       session.sendPos([me.p.x, me.p.y, me.p.z, me.yaw])
     }
-    watchFalls()
+    updateRage(dt, time, now)
     syncCatapults()
     const s = secondsLeft()
     if (state.phase === 'question' && s <= 5 && s !== lastSec) sfx.tick()
