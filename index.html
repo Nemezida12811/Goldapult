@@ -15,25 +15,26 @@
   <div id="question"></div>
   <ol id="players"></ol>
   <div id="dot" hidden></div>
+  <div id="power" hidden><i></i></div>
   <div id="warn" role="status"></div>
   <div id="bottom">
     <div id="prompt"></div>
   </div>
   <div id="purse">
-    <span><b id="g-vault">0</b>у купі</span>
+    <span><b id="g-total">0</b>злитків у команди</span>
     <span><b id="g-carry">0</b>у руках</span>
     <span><b id="g-bets">0</b>на катапультах</span>
   </div>
   <div id="corner"><button id="mute" type="button"></button><button id="leave" type="button">Вийти</button></div>
   <div id="touch">
     <div id="stick"><i></i></div>
-    <div id="pads"><button data-k="back" type="button">Забрати</button><button data-k="jump" type="button">Стрибок</button><button data-k="use" type="button">Дія</button></div>
+    <div id="pads"><button data-k="use" type="button">Взяти</button><button data-k="jump" type="button">Стрибок</button><button data-k="throw" type="button">Кинути</button></div>
   </div>
 </div>
 
 <main id="menu" class="panel">
   <h1>Золоті катапульти</h1>
-  <p>Розклади золото по відповідях. Неправильні мотузки переріжуть.</p>
+  <p>Закидайте спільне золото на катапульти з правильною відповіддю. Решту мотузок переріжуть.</p>
   <label>Твоє ім’я<input id="name" maxlength="14" autocomplete="nickname"></label>
   <button id="create" class="main" type="button">Створити кімнату</button>
   <form id="join"><label>Код кімнати<input id="code" maxlength="6" autocapitalize="characters" autocomplete="off" spellcheck="false"></label><button type="submit">Зайти</button></form>
@@ -48,7 +49,8 @@
   <p id="count"></p>
   <div id="host">
     <label class="row">Раундів<select id="rounds"><option>5</option><option selected>8</option><option>12</option><option>20</option></select></label>
-    <label class="row">Час на відповідь<select id="seconds"><option value="30">30 с</option><option value="45" selected>45 с</option><option value="60">60 с</option><option value="90">90 с</option></select></label>
+    <label class="row">Золота на старті<select id="gold"><option>20</option><option selected>30</option><option>40</option></select></label>
+    <label class="row">Час на відповідь<select id="seconds"><option value="30">30 с</option><option value="45">45 с</option><option value="60" selected>60 с</option><option value="90">90 с</option></select></label>
     <label class="row">Раунд завершує<select id="button"><option value="all">усі натиснули</option><option value="any">натиснув будь-хто</option></select></label>
     <details><summary>Свої питання</summary>
       <p>По одному в рядку, останнє число вказує правильну відповідь (1–4):<br><code>Питання | A | B | C | D | 2</code></p>
@@ -57,13 +59,13 @@
     </details>
     <button id="start" class="main" type="button">Почати гру</button>
   </div>
-  <p id="keys">WASD рух, миша огляд, E або ліва кнопка дія, Q або права забрати, пробіл стрибок, V вид зі спини, Esc повертає курсор.</p>
+  <p id="keys">WASD рух, миша огляд, E або ліва кнопка взяти, F або права кинути (тримай, щоб далі), пробіл стрибок, V вид зі спини, Esc повертає курсор.</p>
   <p id="wait">Чекаємо, поки хост почне гру. Можна побігати.</p>
 </section>
 
 <section id="end" class="panel side" hidden>
   <h2>Підсумок</h2>
-  <ol id="results"></ol>
+  <p class="score"><b id="saved">0</b><span id="of"></span></p>
   <button id="again" class="main" type="button">Ще одна гра</button>
   <p id="again-wait">Хост може запустити нову гру.</p>
 </section>

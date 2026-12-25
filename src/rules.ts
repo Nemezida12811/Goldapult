@@ -1,3 +1,4 @@
+import type {P3} from './layout'
 import {shuffled, shuffleOptions, type Question} from './questions'
 
 export type Phase = 'lobby' | 'question' | 'cut' | 'result' | 'end'
@@ -6,11 +7,8 @@ export interface Player {
   id: string
   name: string
   color: number
-  gold: number // лежить у сховищі
-  carry: number // у руках
-  bets: number[] // на чотирьох катапультах
+  carry: number // злитків у руках
   ready: boolean
-  lost: number // втрачено в останньому раунді
 }
 
 /** Стан, який хост розсилає всім. Правильна відповідь з'являється лише у фазі cut. */
@@ -23,42 +21,65 @@ export interface GameState {
   correct: number | null
   order: number[] // у якій послідовності ріжуться мотузки
   left: number // мс до кінця фази
+  start: number // скільки злитків було на старті
+  gold: number // скільки лишилося в команди
+  counts: number[] // скільки лежить на кожній катапульті
   players: Player[]
 }
 
 export interface Settings {
   rounds: number
   seconds: number
+  gold: number
   button: 'all' | 'any'
 }
 
-export type Action = {t: 'take'} | {t: 'put'; c: number} | {t: 'back'; c: number} | {t: 'press'}
+export type Action =
+  | {t: 'grab'; id: number}
+  | {t: 'throw'; p: P3; d: P3; k: number}
+  | {t: 'press'}
 
-export const START_GOLD = 20
-export const CARRY_MAX = 5
+/** Те, що правилам треба від фізики. */
+export interface Gold {
+  total(): number
+  counts(): number[]
+  carried(id: string): number
+  reset(n: number): void
+  restack(): void
+  burnExcept(only?: number): void
+  fling(i: number): void
+  grab(id: string, ingot: number): boolean
+  throw(id: string, from: P3, dir: P3, k: number): boolean
+  loseCarried(id: string): number
+  removePlayer(id: string): void
+}
+
 export const MAX_PLAYERS = 8
+export const CUT_LOCK = 1100 // кинуті в останню мить злитки ще встигають упасти на лопату
 export const CUT_FIRST = 2200 // пауза перед першим розрізом
 export const CUT_STEP = 1700
+export const CUT_SNAP = 480 // замах сокири
 export const CUT_TOTAL = CUT_FIRST + CUT_STEP * 2 + 2800
 export const RESULT_TIME = 6000
 
-const sum = (a: number[]) => a.reduce((x, y) => x + y, 0)
-export const totalGold = (p: Player) => p.gold + p.carry + sum(p.bets)
-
-/** Уся логіка гри. Працює лише в браузері хоста. */
+/** Хід гри. Працює лише в браузері хоста, золото спільне для всіх. */
 export class Game {
   phase: Phase = 'lobby'
   players = new Map<string, Player>()
-  settings: Settings = {rounds: 8, seconds: 45, button: 'all'}
+  settings: Settings = {rounds: 8, seconds: 60, gold: 30, button: 'all'}
   private deck: Question[] = []
   private current: Question | null = null
   private round = 0
   private rounds = 0
   private order: number[] = []
   private endsAt = 0
+  private startGold = 0
+  private locked = false
+  private flung = 0
+  private seen = ''
   dirty = true
 
-  constructor(private now: () => number = () => performance.now()) {}
+  constructor(private gold: Gold, private now: () => number = () => performance.now()) {}
 
   join(id: string, name: string): boolean {
     const old = this.players.get(id)
@@ -71,16 +92,20 @@ export class Game {
     const used = new Set([...this.players.values()].map(p => p.color))
     let color = 0
     while (used.has(color)) color++
-    // Хто зайшов посеред гри, дивиться як глядач до наступної партії
-    this.players.set(id, {id, name: cleanName(name), color, gold: 0, carry: 0, bets: [0, 0, 0, 0], ready: false, lost: 0})
+    this.players.set(id, {id, name: cleanName(name), color, carry: 0, ready: false})
     this.dirty = true
     return true
   }
 
   leave(id: string) {
+    this.gold.removePlayer(id)
     if (!this.players.delete(id)) return
     this.dirty = true
     if (this.phase === 'question') this.checkReady()
+  }
+  /** Гравець звалився з платформи. */
+  fell(id: string) {
+    if (this.gold.loseCarried(id)) this.dirty = true
   }
 
   start(questions: Question[], settings: Settings) {
@@ -89,20 +114,22 @@ export class Game {
     this.rounds = Math.min(settings.rounds, this.deck.length)
     if (!this.rounds) return
     this.round = 0
-    for (const p of this.players.values()) Object.assign(p, {gold: START_GOLD, carry: 0, bets: [0, 0, 0, 0], ready: false, lost: 0})
+    this.startGold = settings.gold
+    this.gold.reset(settings.gold)
     this.nextRound()
   }
 
   toLobby() {
     this.phase = 'lobby'
     this.current = null
-    for (const p of this.players.values()) Object.assign(p, {gold: 0, carry: 0, bets: [0, 0, 0, 0], ready: false, lost: 0})
+    this.gold.reset(0)
+    for (const p of this.players.values()) p.ready = false
     this.dirty = true
   }
 
   action(id: string, a: Action) {
     const p = this.players.get(id)
-    if (!p || this.phase !== 'question' || !a || totalGold(p) === 0) return
+    if (!p || this.phase !== 'question' || !a) return
     if (a.t === 'press') {
       p.ready = !p.ready
       this.dirty = true
@@ -110,28 +137,45 @@ export class Game {
       else this.checkReady()
       return
     }
-    if (a.t === 'take') {
-      if (p.gold < 1 || p.carry >= CARRY_MAX) return
-      p.gold--
-      p.carry++
-    } else if (a.t === 'put') {
-      if (!validCatapult(a.c) || p.carry < 1) return
-      p.carry--
-      p.bets[a.c]++
-    } else if (a.t === 'back') {
-      if (!validCatapult(a.c) || p.bets[a.c] < 1 || p.carry >= CARRY_MAX) return
-      p.bets[a.c]--
-      p.carry++
-    } else return
+    const done = a.t === 'grab' ? this.gold.grab(id, a.id) : a.t === 'throw' && a.p && a.d ? this.gold.throw(id, a.p, a.d, a.k) : false
+    if (!done) return
     p.ready = false // передумав — кнопку треба натиснути знову
     this.dirty = true
   }
 
   tick() {
-    if (this.phase === 'lobby' || this.phase === 'end' || this.now() < this.endsAt) return
-    if (this.phase === 'question') this.startCut()
-    else if (this.phase === 'cut') this.settle()
-    else this.afterResult()
+    // Злитки рухаються самі, тож стан оновлюємо, коли змінився рахунок
+    const seen = `${this.gold.total()}|${this.gold.counts()}`
+    if (seen !== this.seen) {
+      this.seen = seen
+      this.dirty = true
+    }
+    if (this.phase === 'lobby' || this.phase === 'end') return
+    const left = this.endsAt - this.now()
+    if (this.phase === 'question') {
+      if (this.gold.total() === 0) this.finish()
+      else if (left <= 0) this.startCut()
+    } else if (this.phase === 'cut') {
+      const t = CUT_TOTAL - left
+      if (!this.locked && t >= CUT_LOCK) {
+        this.locked = true
+        this.gold.burnExcept()
+        this.dirty = true
+      }
+      while (this.flung < 3 && t >= CUT_FIRST + CUT_STEP * this.flung + CUT_SNAP) this.gold.fling(this.order[this.flung++])
+      if (left <= 0) {
+        this.gold.burnExcept(this.current!.correct)
+        this.phase = 'result'
+        this.endsAt = this.now() + RESULT_TIME
+        this.dirty = true
+      }
+    } else if (left <= 0) {
+      if (this.gold.total() === 0 || this.round >= this.rounds) this.finish()
+      else {
+        this.gold.restack()
+        this.nextRound()
+      }
+    }
   }
 
   snapshot(): GameState {
@@ -145,7 +189,10 @@ export class Game {
       correct: revealed && this.current ? this.current.correct : null,
       order: revealed ? this.order : [],
       left: Math.max(0, Math.round(this.endsAt - this.now())),
-      players: [...this.players.values()].map(p => ({...p, bets: [...p.bets]})),
+      start: this.startGold,
+      gold: this.gold.total(),
+      counts: this.gold.counts(),
+      players: [...this.players.values()].map(p => ({...p, carry: this.gold.carried(p.id)})),
     }
   }
 
@@ -156,49 +203,23 @@ export class Game {
     this.endsAt = this.now() + this.settings.seconds * 1000
     this.dirty = true
   }
-
   private checkReady() {
-    const active = [...this.players.values()].filter(p => totalGold(p) > 0)
-    if (!active.length || active.every(p => p.ready)) this.startCut()
+    const all = [...this.players.values()]
+    if (all.length && all.every(p => p.ready)) this.startCut()
   }
-
   private startCut() {
     this.order = shuffled([0, 1, 2, 3].filter(i => i !== this.current!.correct))
-    for (const p of this.players.values()) {
-      // Усе, що не лежить на катапультах, згорає
-      p.lost = p.gold + p.carry
-      p.gold = p.carry = 0
-      p.ready = false
-    }
+    for (const p of this.players.values()) p.ready = false
+    this.locked = false
+    this.flung = 0
     this.phase = 'cut'
     this.endsAt = this.now() + CUT_TOTAL
     this.dirty = true
   }
-
-  private settle() {
-    const c = this.current!.correct
-    for (const p of this.players.values()) {
-      p.lost += sum(p.bets) - p.bets[c]
-      p.bets = p.bets.map((n, i) => (i === c ? n : 0))
-    }
-    this.phase = 'result'
-    this.endsAt = this.now() + RESULT_TIME
+  private finish() {
+    this.phase = 'end'
     this.dirty = true
-  }
-
-  private afterResult() {
-    for (const p of this.players.values()) {
-      p.gold = sum(p.bets)
-      p.bets = [0, 0, 0, 0]
-      p.lost = 0
-    }
-    const alive = [...this.players.values()].some(p => p.gold > 0)
-    if (!alive || this.round >= this.rounds) {
-      this.phase = 'end'
-      this.dirty = true
-    } else this.nextRound()
   }
 }
 
-const validCatapult = (c: unknown) => Number.isInteger(c) && (c as number) >= 0 && (c as number) < 4
 export const cleanName = (n: unknown) => String(n ?? '').trim().slice(0, 14) || 'Гравець'

@@ -1,9 +1,7 @@
 import * as THREE from 'three'
+import {BRAZIERS, PLATFORM_R} from './layout'
 import {glow, stoneDisc, wood} from './textures'
 
-export const PLATFORM_R = 16
-/** Жаровні по краю: спільні координати для моделі та зіткнень. */
-export const BRAZIERS = [0.3, 0.95, 2.19, 2.84, 3.95, 5.47].map(a => new THREE.Vector3(Math.cos(a) * (PLATFORM_R - 1.1), 0, Math.sin(a) * (PLATFORM_R - 1.1)))
 const HORIZON = new THREE.Color('#ff9a5c')
 const FOG = new THREE.Color('#8f4a72')
 
@@ -168,34 +166,15 @@ export class World {
     const stone = new THREE.MeshStandardMaterial({color: '#8d8093', roughness: 0.85})
     const gold = new THREE.MeshStandardMaterial({color: '#ffb640', roughness: 0.28, metalness: 1})
     const rim = new THREE.Mesh(new THREE.CylinderGeometry(R + 0.5, R + 0.1, 0.9, 96, 1, true), stone)
-    rim.position.y = -0.35
+    rim.position.y = -0.451
     const lip = new THREE.Mesh(new THREE.RingGeometry(R - 0.02, R + 0.5, 96).rotateX(-Math.PI / 2), stone)
-    lip.position.y = 0.1
-    const band = new THREE.Mesh(new THREE.TorusGeometry(R + 0.4, 0.11, 8, 128).rotateX(Math.PI / 2), gold)
-    band.position.y = 0.1
+    lip.position.y = 0
+    lip.receiveShadow = true
+    const band = new THREE.Mesh(new THREE.TorusGeometry(R + 0.47, 0.07, 8, 128).rotateX(Math.PI / 2), gold)
+    band.position.y = -0.16
     const under = new THREE.Mesh(rockGeometry(R, 21, 2.3, 0.1), new THREE.MeshStandardMaterial({color: '#6b566f', roughness: 1}))
     under.position.y = -11.2
     this.scene.add(top, rim, lip, band, under)
-
-    // Стовпчики огорожі з ланцюгом і жаровні
-    const post = new THREE.CylinderGeometry(0.2, 0.28, 1, 10)
-    const cap = new THREE.SphereGeometry(0.24, 14, 10)
-    const N = 32
-    const posts = new THREE.InstancedMesh(post, stone, N)
-    const caps = new THREE.InstancedMesh(cap, gold, N)
-    posts.castShadow = true
-    const m = new THREE.Matrix4()
-    const pts: THREE.Vector3[] = []
-    for (let i = 0; i < N; i++) {
-      const a = ((i + 0.5) / N) * Math.PI * 2
-      const p = new THREE.Vector3(Math.cos(a) * (R + 0.1), 0.55, Math.sin(a) * (R + 0.1))
-      posts.setMatrixAt(i, m.makeTranslation(p))
-      caps.setMatrixAt(i, m.makeTranslation(p.x, 1.15, p.z))
-      const b = ((i + 1) / N) * Math.PI * 2
-      pts.push(p.clone().setY(0.95), new THREE.Vector3(Math.cos(b) * (R + 0.1), 0.6, Math.sin(b) * (R + 0.1)))
-    }
-    const chain = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, true), 400, 0.05, 6, true), gold)
-    this.scene.add(posts, caps, chain)
 
     const tex = glow()
     const iron = new THREE.MeshStandardMaterial({color: '#2c2830', roughness: 0.5, metalness: 0.8})

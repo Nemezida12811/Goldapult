@@ -11,12 +11,12 @@ import {Character} from './character'
 import {Hands} from './hands'
 import {Input} from './input'
 import {defaultQuestions, parseQuestions, type Question} from './questions'
-import {CARRY_MAX, CUT_FIRST, CUT_STEP, CUT_TOTAL, MAX_PLAYERS, totalGold, type GameState, type Player} from './rules'
+import {CUT_FIRST, CUT_STEP, CUT_TOTAL, MAX_PLAYERS, type GameState, type Player} from './rules'
 import {Session, type Pos} from './session'
 import {sfx, sound, unlockAudio} from './sfx'
-import {BUTTON, Stage, VAULT, type Quality} from './stage'
-import {LETTERS, PLAYER_COLORS} from './textures'
-import {BRAZIERS, PLATFORM_R} from './world'
+import {BRAZIERS, BUTTON, EDGE_R, GRAVITY, VAULT, throwSpeed, toLocal, toWorld, type P3} from './layout'
+import {Stage, type Quality} from './stage'
+import {PLAYER_COLORS} from './textures'
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T
 const store = {
@@ -36,37 +36,41 @@ let lastTick = 0
 
 // ---------- Мій персонаж ----------
 
+const CARRY_MAX = 5 // як у physics.ts; той модуль вантажить лише хост
 const me = {p: new THREE.Vector3(0, 0, 10), vy: 0, yaw: Math.PI}
 const input = new Input($('view'), pressButton, () => !!session && !!state)
 let hands: Hands | null = null
 stage.camera.rotation.order = 'YXZ'
 stage.world.scene.add(stage.camera)
 const EYE = 1.72
-let near: {kind: 'vault'} | {kind: 'button'} | {kind: 'catapult'; i: number} | null = null
+let atButton = false
+let target = 0 // злиток, на який дивимось
 let repeat = 0
+let charge = -1 // секунди замаху, -1 = не замахуємось
+let falling = false
 let lastPos = 0
+const asked = new Map<number, number>() // щойно попрошені злитки, щоб не просити двічі
 
 const myPlayer = () => state?.players.find(p => p.id === session?.net.selfId)
-const bets = (p: Player) => p.bets.reduce((a, b) => a + b, 0)
+const laid = (s: GameState) => s.counts.reduce((a, b) => a + b, 0)
 
 function pressButton() {
-  if (near?.kind === 'button' && state?.phase === 'question' && totalGold(myPlayer()!) > 0) {
+  if (atButton && !target && state?.phase === 'question') {
     session?.act({t: 'press'})
     stage.press()
   }
 }
 
-function pushOut(c: THREE.Vector3, r: number) {
-  const dx = me.p.x - c.x
+function pushOut(c: P3, r: number) {
+  const dx = me.p.x - c.x || 0.01 // рівно в центрі теж треба кудись виштовхнути
   const dz = me.p.z - c.z
   const d = Math.hypot(dx, dz)
-  if (d < r && d > 0.001) {
+  if (d < r) {
     me.p.x = c.x + (dx / d) * r
     me.p.z = c.z + (dz / d) * r
   }
 }
 
-const tmp = new THREE.Vector3()
 function moveMe(dt: number) {
   input.read()
   const sin = Math.sin(input.yaw)
@@ -77,54 +81,108 @@ function moveMe(dt: number) {
   me.p.z += vz * 7 * dt
   if (input.first) me.yaw = input.yaw + Math.PI
   else if (Math.hypot(vx, vz) > 0.1) me.yaw = Math.atan2(vx, vz)
-  if (input.jump && me.p.y <= 0) me.vy = 7
+  const r = Math.hypot(me.p.x, me.p.z)
+  const ground = r <= EDGE_R && me.p.y > -0.6
+  if (ground && input.jump && me.p.y <= 0) me.vy = 7
   me.vy -= 19 * dt
-  me.p.y = Math.max(0, me.p.y + me.vy * dt)
-  if (me.p.y === 0) me.vy = Math.max(0, me.vy)
+  me.p.y += me.vy * dt
+  if (ground && me.p.y <= 0) {
+    me.p.y = 0
+    me.vy = Math.max(0, me.vy)
+  }
+  if (me.p.y < -0.6) {
+    // Летимо вниз: крізь скелю назад не пройти
+    if (r < EDGE_R + 0.5) { me.p.x *= (EDGE_R + 0.5) / r; me.p.z *= (EDGE_R + 0.5) / r }
+    if (!falling) {
+      falling = true
+      sfx.fall()
+      say(myPlayer()?.carry ? 'Ти впав, золото з рук пропало' : 'Ти впав', 2600)
+    }
+    if (me.p.y < -20) {
+      falling = false
+      me.vy = 0
+      me.p.set((Math.random() - 0.5) * 4, 4, 11)
+      input.yaw = 0
+    }
+    return
+  }
 
+  if (me.p.y > 1.2) return
+  for (const [id, c] of chars) if (id !== session?.net.selfId && c.position.y > -0.5) pushOut(c.position, 0.8)
   pushOut(VAULT, 1.75)
   pushOut(BUTTON, 1.25)
   BRAZIERS.forEach(b => pushOut(b, 0.75))
-  for (const c of stage.catapults) {
-    // Прямокутник катапульти в її власних координатах
-    const l = c.worldToLocal(tmp.copy(me.p))
-    const hx = 2
-    const [z0, z1] = [-3.6, 4.95]
-    if (Math.abs(l.x) < hx && l.z > z0 && l.z < z1) {
+  stage.catapults.forEach((_, i) => {
+    // Рама й лопата: два прямокутники у власних координатах катапульти
+    const l = toLocal(i, me.p)
+    for (const [hx, z0, z1] of [[1.85, -3.5, 2.85], [1.45, 2.5, 4.9]]) {
+      if (Math.abs(l.x) >= hx || l.z <= z0 || l.z >= z1) continue
       const side = hx - Math.abs(l.x)
       if (side < z1 - l.z && side < l.z - z0) l.x = Math.sign(l.x || 1) * hx
       else l.z = z1 - l.z < l.z - z0 ? z1 : z0
-      const y = me.p.y
-      me.p.copy(c.localToWorld(l)).setY(y)
+      const w = toWorld(i, l.x, 0, l.z)
+      me.p.x = w.x
+      me.p.z = w.z
     }
-  }
-  const r = Math.hypot(me.p.x, me.p.z)
-  const max = PLATFORM_R - 0.45
-  if (r > max) { me.p.x *= max / r; me.p.z *= max / r }
+  })
 }
 
-function findNear() {
-  near = null
-  let best = 2.6
-  const check = (p: THREE.Vector3, limit: number, n: NonNullable<typeof near>) => {
-    const d = Math.hypot(me.p.x - p.x, me.p.z - p.z)
-    if (d < limit && d < best) { best = d; near = n }
-  }
-  check(BUTTON, 2.1, {kind: 'button'})
-  check(VAULT, 2.6, {kind: 'vault'})
-  stage.catapults.forEach((c, i) => check(c.spot, 2.6, {kind: 'catapult', i}))
+const eyePos = new THREE.Vector3()
+const aimDir = new THREE.Vector3()
+const v3 = new THREE.Vector3()
+function aimFrom() {
+  const c = Math.cos(input.look)
+  aimDir.set(-Math.sin(input.yaw) * c, Math.sin(input.look), -Math.cos(input.yaw) * c)
+  eyePos.set(me.p.x, me.p.y + EYE, me.p.z)
 }
 
-/** Поки дія затиснута, злитки перекладаються по одному. */
+/** Найзручніший злиток: близько й у напрямку погляду. */
+function findTarget() {
+  target = 0
+  atButton = Math.hypot(me.p.x - BUTTON.x, me.p.z - BUTTON.z) < 2.1 && me.p.y > -1
+  // Дивишся на кнопку — вона важливіша за злитки поруч
+  if (atButton && v3.set(BUTTON.x, 0.8, BUTTON.z).sub(eyePos).normalize().dot(aimDir) > 0.8) return
+  if (state?.phase !== 'question' || falling || (myPlayer()?.carry ?? 0) >= CARRY_MAX) return
+  const now = performance.now()
+  let best = -Infinity
+  for (const [id, v] of stage.gold.items) {
+    if ((asked.get(id) ?? 0) > now) continue
+    const d = v3.copy(v.p).sub(eyePos).length()
+    if (d > 3.1 || v.speed > 4) continue
+    const dot = v3.normalize().dot(aimDir)
+    const score = dot * 2 - d * 0.35 + v.p.y * 0.25 // з купи беремо згори
+    if (dot > 0.35 && score > best) { best = score; target = id }
+  }
+}
+
 function interact(dt: number) {
   repeat -= dt
   const p = myPlayer()
-  if (!p || state?.phase !== 'question' || repeat > 0) return
-  if (near?.kind === 'vault' && input.use && p.gold > 0 && p.carry < CARRY_MAX) session!.act({t: 'take'})
-  else if (near?.kind === 'catapult' && input.use && p.carry > 0) session!.act({t: 'put', c: near.i})
-  else if (near?.kind === 'catapult' && input.back && p.bets[near.i] > 0 && p.carry < CARRY_MAX) session!.act({t: 'back', c: near.i})
-  else return
-  repeat = 0.12
+  const can = !!p && state?.phase === 'question' && !falling
+  if (can && input.use && target && repeat <= 0) {
+    session!.act({t: 'grab', id: target})
+    asked.set(target, performance.now() + 500)
+    repeat = 0.18
+  }
+  // Кидок: тримаєш — набирається сила, відпускаєш — летить
+  if (!can || !p.carry) charge = -1
+  else if (input.throwing) charge = Math.max(0, charge) + dt
+  const k = Math.min(1, Math.max(0, charge) / 0.9)
+  if (charge >= 0) {
+    const from = eyePos.clone().addScaledVector(aimDir, 0.75)
+    from.y -= 0.22
+    const dir = aimDir.clone().setY(aimDir.y + 0.22).normalize() // трохи вгору, щоб летіло дугою
+    if (input.throwing) stage.aim.show(from, dir.clone().multiplyScalar(throwSpeed(k)), GRAVITY)
+    else {
+      session!.act({t: 'throw', p: {x: from.x, y: from.y, z: from.z}, d: {x: dir.x, y: dir.y, z: dir.z}, k})
+      sfx.toss()
+      charge = -1
+    }
+  }
+  if (charge < 0) stage.aim.hide()
+  if (hands) hands.charge = Math.max(0, charge) ? k : 0
+  $('power').hidden = charge < 0
+  $('power').style.setProperty('--k', `${k}`)
 }
 
 // ---------- Стан від хоста ----------
@@ -160,8 +218,7 @@ function onState(s: GameState) {
   for (const id of [...chars.keys()]) if (!ids.has(id)) removeChar(id)
 
   const p = myPlayer()
-  if (p && before && (p.carry !== before.carry || bets(p) !== bets(before)) && s.phase === 'question') sfx.clink()
-  stage.vault.setCount(p?.gold ?? 0)
+  if (p && before && prev && s.phase === 'question' && (p.carry > before.carry || laid(s) > laid(prev))) sfx.clink()
 
   if (prev?.phase !== s.phase || prev.round !== s.round) {
     if (s.phase === 'question' || s.phase === 'lobby') {
@@ -170,15 +227,15 @@ function onState(s: GameState) {
     }
     if (s.phase === 'question') { sfx.round(); say(`Раунд ${s.round}`, 1600) }
     if (s.phase === 'cut') say('Ріжемо мотузки!', 1800)
-    if (s.phase === 'result' && p) {
-      const kept = bets(p)
-      if (kept || p.lost) say(kept ? `Збережено злитків: ${kept}` : 'Усе твоє золото полетіло', 3600)
-      if (kept) chars.get(p.id)?.celebrate()
-      if (kept) sfx.win()
-      else if (p.lost) sfx.lose()
+    if (s.phase === 'result') {
+      say(s.gold ? `Врятовано злитків: ${s.gold}` : 'Усе золото полетіло', 3600)
+      if (s.gold) {
+        sfx.win()
+        chars.forEach(c => c.celebrate())
+      } else sfx.lose()
     }
     if (s.phase === 'end' || s.phase === 'lobby') input.unlock() // потрібен курсор для панелей
-    if (s.phase === 'end') s.players.filter(x => totalGold(x) > 0).forEach(x => chars.get(x.id)?.celebrate())
+    if (s.phase === 'end' && s.gold) chars.forEach(c => c.celebrate())
   }
   renderPanels()
 }
@@ -212,8 +269,7 @@ function syncCatapults() {
   }
   stage.catapults.forEach((c, i) => {
     if (cut.has(i)) c.cut()
-    const count = state!.players.reduce((a, p) => a + p.bets[i], 0)
-    if (!c.isCut) c.gold.setCount(count)
+    const count = state!.counts[i]
     c.setSign(state!.options[i] ?? '', c.isCut ? 0 : count, c.isCut ? 'wrong' : c.won ? 'right' : 'idle')
   })
   if (state.phase === 'cut' && elapsed > 600) {
@@ -231,8 +287,7 @@ function boardView(): BoardView {
   if (!session) return {...blank, title: 'Вікторина на золото', text: 'Золоті катапульти'}
   if (!state || state.phase === 'lobby') return {...blank, title: 'Кімната', text: 'Гра ось-ось почнеться'}
   if (state.phase === 'end') {
-    const top = [...state.players].sort((a, b) => totalGold(b) - totalGold(a))[0]
-    return {...blank, title: 'Кінець гри', text: top && totalGold(top) ? `Перемога: ${top.name}` : 'Золота не лишилося ні в кого'}
+    return {...blank, title: 'Кінець гри', text: state.gold ? `Команда врятувала ${state.gold} з ${state.start}` : 'Золота не лишилося'}
   }
   const t = secondsLeft()
   return {
@@ -260,37 +315,31 @@ function updateHud(now: number) {
   const p = myPlayer()
   const playing = state.phase === 'question'
   const t = secondsLeft()
-  if (playing && t <= 10 && p && p.gold + p.carry > 0 && now > sayUntil) say('Поклади золото на катапульти, решта згорить', 2200)
+  if (playing && t <= 10 && state.gold > laid(state) && now > sayUntil) say('Закидайте золото на катапульти, решта згорить', 2200)
 
   // Питання дублюється вгорі, коли табло не видно
   stage.board.getWorldPosition(screenPos).project(stage.camera)
   const visible = screenPos.z < 1 && Math.abs(screenPos.x) < 0.75 && Math.abs(screenPos.y) < 0.95 && innerWidth > 760
   $('question').classList.toggle('off', visible || !['question', 'cut'].includes(state.phase))
 
-  let prompt: [string, string][] = []
-  if (playing && p && totalGold(p) > 0) {
-    if (near?.kind === 'vault') prompt = p.carry >= CARRY_MAX ? [['', 'Руки повні, неси до катапульт']] : p.gold ? [['E', 'Взяти злитки (тримай)']] : [['', 'Купа порожня']]
-    else if (near?.kind === 'button') prompt = [['E', p.ready ? 'Скасувати' : 'Завершити раунд']]
-    else if (near?.kind === 'catapult') {
-      if (p.carry) prompt.push(['E', `Покласти на ${LETTERS[near.i]}`])
-      if (p.bets[near.i]) prompt.push(['Q', 'Забрати'])
-      if (!prompt.length) prompt = [['', 'Спершу візьми злитки з купи']]
-    }
-  } else if (p && playing) prompt = [['', 'Ти глядач до кінця цієї гри']]
+  const prompt: [string, string][] = []
+  if (playing && p) {
+    if (target) prompt.push(['E', 'Взяти'])
+    else if (atButton) prompt.push(['E', p.ready ? 'Скасувати' : 'Завершити раунд'])
+    if (p.carry) prompt.push(['F', 'Кинути, тримай для сили'])
+  }
 
-  const key = JSON.stringify([prompt, state.question, playing && t, p, state.players])
+  const key = JSON.stringify([prompt, state.question, playing && t, state.gold, state.counts, state.players])
   if (key === hudKey) return
   hudKey = key
   $('question').textContent = `${state.question}${playing ? ` · ${t} с` : ''}`
-  $('g-vault').textContent = `${p?.gold ?? 0}`
+  $('g-total').textContent = `${state.gold}`
   $('g-carry').textContent = `${p?.carry ?? 0}`
-  $('g-bets').textContent = `${p ? bets(p) : 0}`
+  $('g-bets').textContent = `${laid(state)}`
   $('prompt').replaceChildren(...prompt.flatMap(([k, text]) => (k && !document.body.classList.contains('touch') ? [el('kbd', k), text] : [text])))
   $('players').replaceChildren(...state.players.map(x => {
     const li = el('li')
-    const n = totalGold(x)
-    if (!n && state!.phase !== 'lobby') li.className = 'out'
-    li.append(dot(x), el('span', x.name), el('em', x.ready ? 'готово' : ''), el('b', state!.phase === 'lobby' ? '' : `${n}`))
+    li.append(dot(x), el('span', x.name), el('em', x.ready ? 'готово' : ''), el('b', x.carry ? `${x.carry}` : ''))
     return li
   }))
 }
@@ -318,11 +367,8 @@ function renderPanels() {
   $('again').hidden = !host
   $('again-wait').hidden = host
   if (state.phase === 'end') {
-    $('results').replaceChildren(...[...state.players].sort((a, b) => totalGold(b) - totalGold(a)).map((p, i) => {
-      const li = el('li')
-      li.append(el('span', `${i + 1}`), dot(p), el('span', p.name), el('b', `${totalGold(p)}`))
-      return li
-    }))
+    $('saved').textContent = `${state.gold}`
+    $('of').textContent = `злитків із ${state.start} вціліло після ${state.round} ${state.round === 1 ? 'раунду' : 'раундів'}`
   }
 }
 
@@ -362,9 +408,10 @@ async function enter(mode: 'host' | 'guest' | 'solo', code = '') {
       pos: (id, p: Pos) => {
         const c = chars.get(id)
         if (!c || id === session?.net.selfId) return
-        c.target.set(THREE.MathUtils.clamp(p[0], -17, 17), THREE.MathUtils.clamp(p[1], 0, 5), THREE.MathUtils.clamp(p[2], -17, 17))
+        c.target.set(THREE.MathUtils.clamp(p[0], -40, 40), THREE.MathUtils.clamp(p[1], -40, 6), THREE.MathUtils.clamp(p[2], -40, 40))
         c.targetYaw = p[3]
       },
+      gold: d => stage.gold.apply(d, (p, why) => { if (why === 1) stage.sparks(p) }),
       gone: removeChar,
       hostLost: () => say('Хост від’єднався. Чекаємо, чи повернеться', 60000),
       full: () => leave('Кімната заповнена: максимум 8 гравців.'),
@@ -387,7 +434,7 @@ async function enter(mode: 'host' | 'guest' | 'solo', code = '') {
     console.error(e)
     session = null
     lockMenu(false)
-    status('Не вдалося підключитися. Перевір інтернет і спробуй ще раз.', true)
+    status(mode === 'solo' ? 'Не вдалося запустити фізику. Відкрий гру у звичайній вкладці браузера.' : 'Не вдалося підключитися. Перевір інтернет і спробуй ще раз.', true)
   }
 }
 
@@ -401,6 +448,7 @@ function leave(message = '') {
     state = null
     clearTimeout(joinTimer)
     ;[...chars.keys()].forEach(removeChar)
+    stage.gold.clear()
     $('hud').hidden = $('lobby').hidden = $('end').hidden = true
     $('menu').hidden = false
   } else {
@@ -450,6 +498,7 @@ $('start').onclick = () => {
   const own = readCustom()
   session?.start(own.length ? own : defaultQuestions, {
     rounds: +$<HTMLSelectElement>('rounds').value,
+    gold: +$<HTMLSelectElement>('gold').value,
     seconds: +$<HTMLSelectElement>('seconds').value,
     button: $<HTMLSelectElement>('button').value as 'all' | 'any',
   })
@@ -488,7 +537,9 @@ function update(dt: number, now: number) {
   const time = now / 1000
   if (session && state) {
     moveMe(dt)
-    findNear()
+    aimFrom()
+    findTarget()
+    stage.gold.target = target
     interact(dt)
     const mine = chars.get(session.net.selfId)
     if (mine) {

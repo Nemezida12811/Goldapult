@@ -1,11 +1,9 @@
 import * as THREE from 'three'
 import {FONT, LETTERS, OPTION_COLORS, fitText, rope as ropeTex, wood} from './textures'
-import {GoldStack} from './gold'
+import {PIVOT_Y, PLATE, REST} from './layout'
 
-const REST = 0.4 // нахил плеча, коли його тримає мотузка
-const PIVOT_Y = 2.45
-const ARM = 3.6
-const TIP = 4.25
+const TIP = 3.55 // довжина плеча
+const ROPE_Z = 1.15
 const RELEASE = -1.25
 
 const woodMat = new THREE.MeshStandardMaterial({map: wood(), roughness: 0.82})
@@ -30,10 +28,9 @@ function rod(r: number, len: number, mat: THREE.Material, r2 = r) {
 
 /** Локальна вісь -Z дивиться назовні, туди й летить золото. Мотузка — з боку гравців (+Z). */
 export class Catapult extends THREE.Group {
-  gold = new GoldStack(48, 4)
   private arm = new THREE.Group()
   private bucket = new THREE.Group()
-  private ropeHeld: THREE.Mesh
+  private ropeHeld = new THREE.Group()
   private ropeTop = new THREE.Group()
   private ropeStub = new THREE.Group()
   private axe = new THREE.Group()
@@ -57,8 +54,8 @@ export class Catapult extends THREE.Group {
 
     // Рама на колесах
     for (const s of [-1, 1]) {
-      this.add(box(0.28, 0.32, 5.2, woodMat, s * 0.95, 0.62, 0.4))
-      for (const z of [-1.5, 2.3]) {
+      this.add(box(0.28, 0.32, 4.4, woodMat, s * 0.95, 0.62, 0.05))
+      for (const z of [-1.5, 1.9]) {
         const wheel = rod(0.6, 0.2, darkWood)
         wheel.rotation.z = Math.PI / 2
         wheel.position.set(s * 1.25, 0.6, z)
@@ -78,7 +75,7 @@ export class Catapult extends THREE.Group {
       }
       this.add(box(0.36, 0.42, 0.5, iron, s * 0.95, PIVOT_Y, 0))
     }
-    for (const z of [-2, -0.2, 2.8]) this.add(box(1.9, 0.24, 0.3, darkWood, 0, 0.62, z))
+    for (const z of [-2, -0.2, 2.05]) this.add(box(1.9, 0.24, 0.3, darkWood, 0, 0.62, z))
     const axle = rod(0.13, 2.5, iron)
     axle.rotation.z = Math.PI / 2
     axle.position.y = PIVOT_Y
@@ -97,43 +94,51 @@ export class Catapult extends THREE.Group {
     strap.position.copy(weight.position)
     this.arm.add(weight, strap)
 
-    this.bucket.position.set(0, 0.2, ARM - 0.35)
-    this.bucket.rotation.x = -REST // у спокої дно горизонтальне
-    this.bucket.add(box(1.5, 0.1, 1.5, darkWood, 0, 0, 0))
-    const trim = new THREE.MeshStandardMaterial({color, roughness: 0.55, metalness: 0.1})
-    for (const s of [-1, 1]) {
-      this.bucket.add(box(0.1, 0.24, 1.5, trim, s * 0.75, 0.1, 0), box(1.6, 0.24, 0.1, trim, 0, 0.1, s * 0.75))
-    }
-    this.gold.position.y = 0.06
-    this.bucket.add(this.gold)
+    // Низька лопата без бортиків: у спокої лежить горизонтально на висоті PLATE.y
+    const dy = PLATE.y - PIVOT_Y
+    this.bucket.position.set(0, dy * Math.cos(REST) + PLATE.z * Math.sin(REST), PLATE.z * Math.cos(REST) - dy * Math.sin(REST))
+    this.bucket.rotation.x = -REST
+    const paint = new THREE.MeshStandardMaterial({color, roughness: 0.5, metalness: 0.1})
+    const w = PLATE.half * 2
+    this.bucket.add(box(w, PLATE.thick, w, paint), box(w - 0.24, 0.02, w - 0.24, woodMat, 0, PLATE.thick / 2, 0))
+    for (const x of [-0.55, 0.55]) this.bucket.add(box(0.16, 0.12, w - 0.1, iron, x, -PLATE.thick, 0))
     this.arm.add(this.bucket)
     this.add(this.arm)
 
-    // Мотузка від кінчика плеча до кільця в підлозі
-    const tip = new THREE.Vector3(0, PIVOT_Y - Math.sin(REST) * TIP, Math.cos(REST) * TIP)
-    this.ropeHeld = rod(0.085, tip.y - 0.1, ropeMat)
-    this.ropeHeld.position.set(0, tip.y / 2 + 0.05, tip.z)
-    const knot = new THREE.Mesh(new THREE.TorusKnotGeometry(0.17, 0.07, 48, 8), ropeMat)
-    knot.position.set(0, 0, TIP - 0.05)
+    // Мотузка тримає плече з двох боків: від вузла розходиться до кілець на рамі
+    const onArm = ROPE_Z / Math.cos(REST)
+    const top = new THREE.Vector3(0, PIVOT_Y - Math.sin(REST) * onArm + 0.05, ROPE_Z)
+    const knot = new THREE.Mesh(new THREE.TorusKnotGeometry(0.2, 0.09, 64, 10), ropeMat)
+    knot.position.set(0, 0.05, onArm)
     this.arm.add(knot)
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.07, 10, 24), iron)
-    ring.position.set(0, 0.16, tip.z)
-    const plate = rod(0.45, 0.12, iron)
-    plate.position.set(0, 0.06, tip.z)
-    const stub = rod(0.085, tip.y * 0.45, ropeMat)
-    stub.position.y = tip.y * 0.225
-    this.ropeStub.add(stub)
-    this.ropeStub.position.set(0, 0.15, tip.z)
-    const top = rod(0.085, tip.y * 0.45, ropeMat)
-    top.position.y = -tip.y * 0.225
-    this.ropeTop.add(top)
-    this.ropeTop.position.set(0, 0, TIP)
+    this.ropeTop.position.set(0, 0, onArm)
     this.arm.add(this.ropeTop)
-    this.add(this.ropeHeld, this.ropeStub, ring, plate)
+    for (const s of [-1, 1]) {
+      const end = new THREE.Vector3(s * 0.95, 0.86, ROPE_Z)
+      const len = top.distanceTo(end)
+      const held = rod(0.1, len, ropeMat)
+      held.position.copy(top).lerp(end, 0.5)
+      held.rotation.z = Math.atan2(end.x - top.x, top.y - end.y)
+      this.ropeHeld.add(held)
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.17, 0.055, 10, 24), iron)
+      ring.position.copy(end)
+      this.add(ring)
+      const tail = rod(0.1, len * 0.5, ropeMat)
+      tail.position.set(s * 0.14, -len * 0.25, 0)
+      this.ropeTop.add(tail)
+      const stub = new THREE.Group()
+      stub.position.copy(end)
+      stub.userData.side = s
+      const bit = rod(0.1, len * 0.5, ropeMat)
+      bit.position.y = len * 0.25
+      stub.add(bit)
+      this.ropeStub.add(stub)
+    }
+    this.add(this.ropeHeld, this.ropeStub)
 
     // Сокира на стояку поруч із мотузкою
-    const stand = box(0.18, 1.45, 0.18, darkWood, 1.2, 0.72, tip.z)
-    this.axe.position.set(1.2, 1.35, tip.z)
+    const stand = box(0.18, 1.6, 0.18, darkWood, 1.42, 0.8, ROPE_Z)
+    this.axe.position.set(1.42, 1.6, ROPE_Z)
     const handle = box(0.09, 1.55, 0.09, woodMat, 0, 0.7, 0)
     const bladeShape = new THREE.Shape()
     bladeShape.moveTo(0, -0.14)
@@ -181,12 +186,9 @@ export class Catapult extends THREE.Group {
     this.reset()
   }
 
-  /** Точка на підлозі біля мотузки, де можна класти золото. */
+  /** Центр лопати у світі. */
   get spot() {
-    return this.localToWorld(new THREE.Vector3(0, 0, 4.4))
-  }
-  get outward() {
-    return new THREE.Vector3(0, 0, -1).applyQuaternion(this.quaternion)
+    return this.localToWorld(new THREE.Vector3(0, PLATE.y, PLATE.z))
   }
   get isCut() {
     return this.t >= 0
@@ -240,7 +242,6 @@ export class Catapult extends THREE.Group {
     this.arm.rotation.x = REST
     this.ropeHeld.visible = true
     this.ropeTop.visible = this.ropeStub.visible = false
-    this.ropeStub.rotation.set(0, 0, 0)
     this.axe.rotation.z = -0.45
   }
   cut() {
@@ -255,14 +256,16 @@ export class Catapult extends THREE.Group {
     this.t += dt
     // Замах і удар сокирою
     const s = this.t
-    this.axe.rotation.z = s < 0.35 ? -0.45 - Math.sin((s / 0.35) * Math.PI * 0.5) * 0.5 : Math.min(2.15, -0.95 + ((s - 0.35) / 0.13) * 3.1)
+    this.axe.rotation.z = s < 0.35 ? -0.45 - Math.sin((s / 0.35) * Math.PI * 0.5) * 0.5 : Math.min(1.9, -0.95 + ((s - 0.35) / 0.13) * 2.85)
     if (s < 0.46) return
     if (this.ropeHeld.visible) {
       this.ropeHeld.visible = false
       this.ropeTop.visible = this.ropeStub.visible = true
-      this.onSnap?.(this.localToWorld(this.ropeHeld.position.clone()))
+      this.onSnap?.(this.localToWorld(new THREE.Vector3(0.4, 1.3, ROPE_Z)))
     }
-    this.ropeStub.rotation.x = Math.min(1.45, (s - 0.46) * 5)
+    // Обрізки падають назовні через раму
+    const flop = Math.min(1, (s - 0.46) * 3.5)
+    for (const o of this.ropeStub.children) o.rotation.z = o.userData.side * (0.85 - flop * 3.4)
     // Противага падає, плече злітає і потім гойдається біля вертикалі
     const a = this.arm.rotation.x
     const target = -1.75

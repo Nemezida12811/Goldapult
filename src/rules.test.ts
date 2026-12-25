@@ -1,24 +1,103 @@
 import {describe, expect, it} from 'vitest'
+import {PLATE, VAULT, toLocal, toWorld} from './layout'
+import {CARRY_MAX, GoldSim} from './physics'
 import {defaultQuestions, parseQuestions, shuffleOptions} from './questions'
-import {CARRY_MAX, CUT_TOTAL, Game, RESULT_TIME, START_GOLD, totalGold} from './rules'
+import {CUT_TOTAL, Game, RESULT_TIME} from './rules'
 
-function setup(names = ['a', 'b'], button: 'all' | 'any' = 'all', rounds = 3) {
+async function setup(names = ['a', 'b'], button: 'all' | 'any' = 'all', gold = 30) {
   let t = 0
-  const g = new Game(() => t)
-  names.forEach(n => g.join(n, n))
-  g.start(defaultQuestions, {rounds, seconds: 30, button})
-  const pass = (ms: number) => { t += ms; g.tick() }
-  const bet = (id: string, c: number, n: number) => {
-    for (let i = 0; i < n; i++) { g.action(id, {t: 'take'}); g.action(id, {t: 'put', c}) }
+  const sim = await GoldSim.create()
+  const g = new Game(sim, () => t)
+  names.forEach(n => { g.join(n, n); sim.setPlayer(n, {x: 0, y: 0, z: 9}) })
+  g.start(defaultQuestions, {rounds: 3, seconds: 60, gold, button})
+  const pass = (ms: number) => {
+    for (let i = 0; i < ms; i += 50) { t += 50; sim.step(0.05); g.tick() }
   }
-  return {g, pass, bet, player: (id: string) => g.players.get(id)!}
+  const ids = () => { const p: number[] = []; sim['full'] = 0; const a = sim.packet(0)!.a; for (let i = 0; i < a.length; i += 8) p.push(a[i]); return p }
+  /** Підійти, взяти злиток із купи й кинути його на лопату. */
+  const deliver = (who: string, c: number, n: number) => {
+    for (let k = 0; k < n; k++) {
+      sim.setPlayer(who, {x: 2, y: 0, z: 6.5})
+      const pile = ids().filter(id => Math.hypot(sim['ingots'].get(id)!.body.translation().x - VAULT.x, sim['ingots'].get(id)!.body.translation().z - VAULT.z) < 1.5)
+      g.action(who, {t: 'grab', id: pile.at(-1)!})
+      const from = toWorld(c, ((k % 2) - 0.5) * 0.8, 1.45, PLATE.z + 1.6)
+      sim.setPlayer(who, {...toWorld(c, 0, 0, PLATE.z + 2.6), y: 0})
+      const to = toWorld(c, 0, 0, 0)
+      const base = toWorld(c, 0, 0, 1)
+      g.action(who, {t: 'throw', p: from, d: {x: to.x - base.x, y: 0.1, z: to.z - base.z}, k: 0})
+      pass(700)
+    }
+  }
+  /** Акуратно покласти n злитків, без випадкових відскоків. */
+  const lay = (c: number, n: number) => {
+    const spots = [[-0.6, -0.5], [0.6, -0.5], [-0.6, 0.6], [0.6, 0.6]]
+    const free = [...sim['ingots'].values()].filter(o => sim['plateOf'](o) < 0)
+    for (let k = 0; k < n; k++) sim['place'](free[k], toWorld(c, spots[k][0], PLATE.y + 0.25, PLATE.z + spots[k][1]), 0)
+    pass(50)
+  }
+  return {g, sim, pass, deliver, lay}
 }
 
-describe('правила', () => {
-  it('золото лишається тільки на правильній катапульті', () => {
-    const {g, pass, bet, player} = setup()
-    for (let c = 0; c < 4; c++) bet('a', c, c + 1) // 1+2+3+4 = 10, ще 10 не покладено
-    expect(totalGold(player('a'))).toBe(START_GOLD)
+describe('фізика золота', () => {
+  it('купа стоїть на піддоні й не розсипається', async () => {
+    const {sim, pass} = await setup(['a'], 'all', 40)
+    pass(4000)
+    expect(sim.total()).toBe(40)
+    for (const o of sim['ingots'].values()) {
+      const p = o.body.translation()
+      expect(Math.hypot(p.x - VAULT.x, p.z - VAULT.z)).toBeLessThan(1.4)
+      expect(p.y).toBeGreaterThan(0.35)
+    }
+  })
+  it('кинуті злитки лягають на лопату без бортиків', async () => {
+    const {sim, pass, deliver} = await setup()
+    for (let c = 0; c < 4; c++) deliver('a', c, 1)
+    pass(1500)
+    expect(sim.counts()).toEqual([1, 1, 1, 1])
+    expect(sim.total()).toBe(30)
+  })
+  it('золото, викинуте з платформи, зникає', async () => {
+    const {g, sim, pass} = await setup()
+    const id = [...sim['ingots'].keys()].at(-1)!
+    sim.setPlayer('a', {x: 2, y: 0, z: 6.5})
+    g.action('a', {t: 'grab', id})
+    sim.setPlayer('a', {x: 0, y: 0, z: 16})
+    g.action('a', {t: 'throw', p: {x: 0, y: 1.5, z: 16.4}, d: {x: 0, y: 0, z: 1}, k: 1})
+    pass(4000)
+    expect(sim.total()).toBe(29)
+  })
+  it('ліміт у руках, дальність і втрата при падінні', async () => {
+    const {g, sim} = await setup()
+    const ids = [...sim['ingots'].keys()].reverse()
+    sim.setPlayer('a', {x: 0, y: 0, z: -9})
+    g.action('a', {t: 'grab', id: ids[0]})
+    expect(sim.carried('a')).toBe(0)
+    sim.setPlayer('a', {x: 2, y: 0, z: 6.5})
+    ids.slice(0, 8).forEach(id => g.action('a', {t: 'grab', id}))
+    expect(sim.carried('a')).toBe(CARRY_MAX)
+    g.action('b', {t: 'grab', id: ids[0]}) // уже в чужих руках
+    expect(sim.carried('b')).toBe(0)
+    g.fell('a')
+    expect(sim.carried('a')).toBe(0)
+    expect(sim.total()).toBe(30 - CARRY_MAX)
+  })
+  it('золото того, хто вийшов, лишається на платформі', async () => {
+    const {g, sim, pass} = await setup()
+    sim.setPlayer('a', {x: 2, y: 0, z: 6.5})
+    ;[...sim['ingots'].keys()].slice(-3).forEach(id => g.action('a', {t: 'grab', id}))
+    g.leave('a')
+    pass(1500)
+    expect(sim.total()).toBe(30)
+  })
+})
+
+describe('раунд', () => {
+  it('лишається тільки золото з правильної катапульти, і воно вертається на піддон', async () => {
+    const {g, sim, pass, lay} = await setup()
+    for (let c = 0; c < 4; c++) lay(c, c + 1)
+    pass(1000)
+    expect(sim.counts()).toEqual([1, 2, 3, 4])
+    expect(g.snapshot().correct).toBeNull()
     g.action('a', {t: 'press'})
     expect(g.phase).toBe('question') // b ще не натиснув
     g.action('b', {t: 'press'})
@@ -27,39 +106,26 @@ describe('правила', () => {
     expect(order).toHaveLength(3)
     expect(order).not.toContain(correct)
     pass(CUT_TOTAL)
-    expect(player('a').bets[correct!]).toBe(correct! + 1)
-    expect(player('a').lost + totalGold(player('a'))).toBe(START_GOLD)
+    expect(g.phase).toBe('result')
+    expect(g.snapshot().gold).toBe(correct! + 1)
     pass(RESULT_TIME)
     expect(g.phase).toBe('question')
-    expect(player('a').gold).toBe(correct! + 1)
-    expect(totalGold(player('b'))).toBe(0)
+    pass(500)
+    expect(sim.total()).toBe(correct! + 1)
+    expect(toLocal(correct!, [...sim['ingots'].values()][0].body.translation()).z).toBeGreaterThan(5)
   })
-  it('правильна відповідь не розсилається до розрізу', () => {
-    const {g} = setup()
-    expect(g.snapshot().correct).toBeNull()
-  })
-  it('не дає нести більше за ліміт і ставити з порожніми руками', () => {
-    const {g, player} = setup()
-    g.action('a', {t: 'put', c: 0})
-    for (let i = 0; i < 9; i++) g.action('a', {t: 'take'})
-    g.action('a', {t: 'put', c: 7})
-    expect(player('a').carry).toBe(CARRY_MAX)
-    expect(totalGold(player('a'))).toBe(START_GOLD)
-  })
-  it('режим «будь-хто» та вихід гравця завершують раунд', () => {
-    const any = setup(['a', 'b'], 'any')
+  it('режим «будь-хто» та вихід гравця завершують раунд', async () => {
+    const any = await setup(['a', 'b'], 'any')
     any.g.action('b', {t: 'press'})
     expect(any.g.phase).toBe('cut')
-    const all = setup()
+    const all = await setup()
     all.g.action('a', {t: 'press'})
     all.g.leave('b')
     expect(all.g.phase).toBe('cut')
   })
-  it('гра закінчується, коли золота ні в кого нема', () => {
-    const {g, pass} = setup()
-    pass(30_000)
-    pass(CUT_TOTAL)
-    pass(RESULT_TIME)
+  it('без золота гра закінчується', async () => {
+    const {g, pass} = await setup()
+    pass(60_000 + CUT_TOTAL + RESULT_TIME + 200)
     expect(g.phase).toBe('end')
   })
 })

@@ -1,6 +1,6 @@
 import {joinRoom, type JsonValue} from 'trystero'
 
-export type MsgType = 'hello' | 'state' | 'act' | 'pos' | 'full'
+export type MsgType = 'hello' | 'state' | 'act' | 'pos' | 'gold' | 'full'
 
 export interface Net {
   selfId: string
@@ -15,7 +15,7 @@ export interface NetHandlers {
   onError(text: string): void
 }
 
-const APP_ID = 'zoloti-katapulty-v1'
+const APP_ID = 'zoloti-katapulty-v2'
 
 /**
  * Кімната через WebRTC. Публічні Nostr-релеї потрібні лише щоб браузери знайшли одне одного,

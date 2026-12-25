@@ -38,9 +38,8 @@ code{color:var(--ink);font-size:.8rem}
 #question:empty,#question.off{opacity:0}
 #players{position:absolute;right:16px;top:64px;margin:0;padding:0;list-style:none;display:grid;gap:4px;min-width:170px}
 #players li{display:grid;grid-template-columns:10px 1fr auto auto;gap:8px;align-items:center;background:rgba(30,16,48,.8);border-radius:8px;padding:5px 10px;font-size:.92rem}
-#players i,#results i{width:10px;height:10px;border-radius:50%}
-#players b,#results b{color:var(--gold);font-variant-numeric:tabular-nums}
-#players .out{opacity:.5}
+#players i{width:10px;height:10px;border-radius:50%}
+#players b{color:var(--gold);font-variant-numeric:tabular-nums}
 #players em{font-style:normal;font-size:.78rem;color:#8fe39b}
 #corner{position:absolute;right:16px;top:14px;display:flex;gap:6px}
 #corner button{padding:7px 12px;font-size:.86rem;background:rgba(67,39,98,.92)}
@@ -57,9 +56,10 @@ body.touch #keys{display:none}
 #purse{position:absolute;left:16px;bottom:18px;display:flex;gap:22px;background:rgba(30,16,48,.9);border-radius:12px;padding:8px 22px;color:var(--dim);font-size:.82rem}
 #purse span{display:grid;justify-items:center;white-space:nowrap}
 #purse b{font:700 1.5rem/1.1 Unbounded,sans-serif;color:var(--gold);font-variant-numeric:tabular-nums}
-#results{margin:0;padding:0;list-style:none;display:grid;gap:6px}
-#results li{display:grid;grid-template-columns:1.4em 10px 1fr auto;gap:10px;align-items:center;background:#2b1842;border-radius:8px;padding:9px 12px}
-#results li:first-child{background:#5a3a1c}
+.score{display:grid;gap:2px}
+.score b{font:700 3.4rem/1 Unbounded,sans-serif;color:var(--gold)}
+#power{position:absolute;left:50%;top:calc(50% + 26px);width:120px;height:8px;margin-left:-60px;border-radius:4px;background:rgba(30,16,48,.75);overflow:hidden}
+#power i{display:block;height:100%;background:var(--gold);transform-origin:left;transform:scaleX(var(--k,0))}
 #touch{display:none}
 body.touch #touch{display:block}
 body.touch #purse{left:50%;transform:translateX(-50%);bottom:168px}
@@ -68,7 +68,7 @@ body.touch #stick{position:absolute;left:22px;bottom:26px;width:124px;height:124
 #stick i{position:absolute;left:50%;top:50%;width:52px;height:52px;margin:-26px;border-radius:50%;background:var(--gold);opacity:.9}
 body.touch #pads{position:absolute;right:18px;bottom:26px;display:grid;gap:8px;grid-template-columns:auto auto;justify-items:end;align-items:end}
 #pads button{min-height:52px;touch-action:none;background:rgba(67,39,98,.92)}
-#pads [data-k=use]{grid-column:1/-1;width:100%;min-height:66px;background:var(--gold);color:#2c1503}
+#pads [data-k=throw]{grid-column:1/-1;width:100%;min-height:66px;background:var(--gold);color:#2c1503}
 @media (max-width:760px){
   .panel,.side{left:50%;transform:translate(-50%,-50%);padding:20px}
   #lobby{top:58px;transform:translateX(-50%);max-height:calc(100dvh - 250px)}

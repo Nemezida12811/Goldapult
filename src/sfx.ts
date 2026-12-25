@@ -44,6 +44,8 @@ function hiss(dur: number, freq: number, to: number, vol = 0.3, delay = 0) {
 
 export const sfx = {
   clink: () => { tone(1900 + Math.random() * 500, 0.16, 'triangle', 0.12); tone(3100, 0.1, 'sine', 0.05) },
+  toss: () => hiss(0.22, 500, 1500, 0.2),
+  fall: () => tone(620, 1.1, 'sine', 0.12, 90),
   press: () => tone(220, 0.18, 'square', 0.09, 120),
   round: () => [523, 659, 784].forEach((f, i) => tone(f, 0.3, 'triangle', 0.14, f, i * 0.11)),
   drum: () => tone(95, 0.22, 'sine', 0.4, 48),

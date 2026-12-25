@@ -6,15 +6,16 @@ import {RenderPass} from 'three/examples/jsm/postprocessing/RenderPass.js'
 import {UnrealBloomPass} from 'three/examples/jsm/postprocessing/UnrealBloomPass.js'
 import {Board} from './board'
 import {Catapult} from './catapult'
-import {FlyingGold, GoldStack, goldMat} from './gold'
+import {Aim, GoldView, goldMat} from './gold'
+import * as L from './layout'
 import {SharpenShader} from './sharpen'
 import {Particles} from './particles'
 import {sfx} from './sfx'
 import {World} from './world'
 
 export type Quality = 'auto' | 'high' | 'low'
-export const VAULT = new THREE.Vector3(0, 0, 6.5)
-export const BUTTON = new THREE.Vector3(0, 0, 0)
+const VAULT = new THREE.Vector3().copy(L.VAULT)
+const BUTTON = new THREE.Vector3().copy(L.BUTTON)
 
 const SPARK = new THREE.Color(2.2, 1.3, 0.35)
 const DUST = new THREE.Color(0.5, 0.36, 0.22)
@@ -27,8 +28,8 @@ export class Stage {
   world: World
   catapults: Catapult[]
   board = new Board()
-  vault = new GoldStack(60)
-  flying = new FlyingGold()
+  gold = new GoldView()
+  aim = new Aim()
   particles = new Particles()
   shake = 0
   private composer: EffectComposer
@@ -51,15 +52,11 @@ export class Stage {
     this.renderer.shadowMap.type = THREE.PCFShadowMap
     this.world = new World(this.renderer)
     const {scene} = this.world
-    this.catapults = [-66, -22.5, 22.5, 66].map((a, i) => {
-      const c = new Catapult(i, (a * Math.PI) / 180, 11)
+    this.catapults = L.CATAPULT_ANGLES.map((a, i) => {
+      const c = new Catapult(i, a, L.CATAPULT_R)
       c.onFire = () => {
-        const from = c.gold.worldPositions()
-        this.flying.launch(from, c.outward)
-        c.gold.setCount(0)
         sfx.whoosh()
         this.shake = 0.35
-        from.forEach(p => this.particles.burst(p, SPARK, 3, 3, 0.8, 5))
       }
       c.onSnap = p => {
         sfx.chop()
@@ -72,7 +69,6 @@ export class Stage {
     this.board.position.set(0, 15.8, -28)
     this.board.rotation.x = 0.22
 
-    this.vault.position.copy(VAULT).setY(0.36)
     const wood = new THREE.MeshStandardMaterial({color: '#70472d', roughness: 0.8})
     const pallet = new THREE.Mesh(new THREE.CylinderGeometry(1.25, 1.4, 0.35, 32), wood)
     pallet.position.copy(VAULT).setY(0.18)
@@ -89,7 +85,7 @@ export class Stage {
     this.cap.position.copy(BUTTON).setY(0.78)
     this.cap.add(dome)
     for (const m of [pallet, hoop, base, collar, dome]) m.castShadow = m.receiveShadow = true
-    scene.add(this.board, this.vault, pallet, hoop, base, collar, this.cap, this.flying.mesh, this.particles.points)
+    scene.add(this.board, pallet, hoop, base, collar, this.cap, this.gold.mesh, this.aim.mesh, this.particles.points)
 
     const target = new THREE.WebGLRenderTarget(4, 4, {type: THREE.HalfFloatType, samples: 4})
     this.composer = new EffectComposer(this.renderer, target)
@@ -158,15 +154,18 @@ export class Stage {
     this.pressed = 1
     sfx.press()
   }
+  sparks(p: THREE.Vector3) {
+    this.particles.burst(p, SPARK, 14, 2.2, 0.9, 1.5, 1)
+  }
   celebrate(i: number) {
-    const p = this.catapults[i].spot.setY(5)
+    const p = this.catapults[i].spot.setY(4)
     for (let k = 0; k < 110; k++) this.particles.emit(p, CONFETTI[k % 5], 7, 2.4, 4, 5)
   }
 
   update(dt: number, time: number, excited: boolean) {
     this.world.update(time, this.camera)
     this.catapults.forEach(c => c.update(dt, time))
-    this.flying.update(dt, p => this.particles.emit(p, SPARK, 0.6, 0.6, 0, 2))
+    this.gold.update(dt, p => this.particles.emit(p, SPARK, 0.6, 0.6, 0, 2))
     this.particles.update(dt)
     this.board.update(time, excited)
     this.pressed = Math.max(0, this.pressed - dt * 3.5)

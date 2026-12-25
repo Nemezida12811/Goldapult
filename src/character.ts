@@ -25,7 +25,7 @@ export class Character extends THREE.Group {
   private arms: THREE.Group[] = []
   private legs: THREE.Group[] = []
   private eyes: THREE.Mesh[] = []
-  private held = new GoldStack(5, 1)
+  private held = new GoldStack(5, 2)
   private phase = Math.random() * 6
   private carryK = 0
   private cheer = 0
@@ -87,7 +87,7 @@ export class Character extends THREE.Group {
     this.head.add(smile, makeHat(colorIndex, color))
     this.torso.add(this.head)
 
-    this.held.position.set(0, 0.27, 0.52)
+    this.held.position.set(0, 0.12, 0.62)
     this.torso.add(this.held)
     this.rig.add(this.torso)
     this.add(this.rig)

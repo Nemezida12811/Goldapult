@@ -10,7 +10,7 @@ export class Input {
   locked = false
   private canLock = matchMedia('(pointer:fine)').matches
   use = false
-  back = false
+  throwing = false
   jump = false
   private keys = new Set<string>()
   private stick = {x: 0, y: 0}
@@ -37,9 +37,9 @@ export class Input {
     canvas.addEventListener('pointerdown', e => {
       ;(document.activeElement as HTMLElement | null)?.blur?.()
       if (this.locked) {
-        // Миша захоплена: ліва кнопка діє, права забирає
+        // Миша захоплена: ліва кнопка бере, права кидає
         if (e.button === 0) { this.pads.add('use'); onUse() }
-        if (e.button === 2) this.pads.add('back')
+        if (e.button === 2) this.pads.add('throw')
         return
       }
       if (playing() && e.pointerType === 'mouse') this.lock()
@@ -57,7 +57,7 @@ export class Input {
     })
     const end = (e: PointerEvent) => {
       if (e.pointerId === drag) drag = -1
-      if (e.pointerType === 'mouse') { this.pads.delete('use'); this.pads.delete('back') }
+      if (e.pointerType === 'mouse') { this.pads.delete('use'); this.pads.delete('throw') }
     }
     document.addEventListener('pointerlockchange', () => {
       this.locked = document.pointerLockElement === canvas
@@ -121,7 +121,7 @@ export class Input {
     const l = Math.hypot(this.x, this.y)
     if (l > 1) { this.x /= l; this.y /= l }
     this.use = this.keys.has('KeyE') || this.pads.has('use')
-    this.back = this.keys.has('KeyQ') || this.pads.has('back')
+    this.throwing = this.keys.has('KeyF') || this.pads.has('throw')
     this.jump = this.keys.has('Space') || this.pads.has('jump')
   }
 }

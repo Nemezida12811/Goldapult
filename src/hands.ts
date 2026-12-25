@@ -6,7 +6,7 @@ import {PLAYER_COLORS} from './textures'
 /** Руки перед камерою в режимі від першого лиця. */
 export class Hands extends THREE.Group {
   private arms: THREE.Group[] = []
-  private gold = new GoldStack(5, 1)
+  private gold = new GoldStack(5, 2)
   private hold = new THREE.Group()
   private k = 0
   private phase = 0
@@ -41,10 +41,13 @@ export class Hands extends THREE.Group {
       this.hold.add(a)
     }
     this.gold.castShadow = false
-    this.gold.scale.setScalar(0.4)
+    this.gold.scale.setScalar(0.28)
     this.hold.add(this.gold)
     this.add(this.hold)
   }
+
+  /** Замах: що довше тримаєш кидок, то далі руки відведені назад. */
+  charge = 0
 
   update(dt: number, speed: number, carry: number) {
     if (carry !== this.n) { this.grab = 1; this.n = carry }
@@ -54,13 +57,13 @@ export class Hands extends THREE.Group {
     const run = Math.min(1, speed / 6)
     this.phase += dt * (2 + run * 9)
     const {k} = this
-    this.gold.position.set(0, -0.385, -0.72)
+    this.gold.position.set(0, -0.4, -0.72)
     this.arms.forEach((a, i) => {
       const s = i ? 1 : -1
       const swing = Math.sin(this.phase + (i ? Math.PI : 0)) * run
       a.position.set(s * THREE.MathUtils.lerp(0.36, 0.12, k), THREE.MathUtils.lerp(-0.42 + swing * 0.03, -0.4, k), THREE.MathUtils.lerp(-0.62 - swing * 0.1, -0.66, k))
       a.rotation.set(THREE.MathUtils.lerp(0.12, 0.02, k), s * THREE.MathUtils.lerp(0.16, 0.42, k), s * THREE.MathUtils.lerp(-0.2, 0.15, k))
     })
-    this.hold.position.set(Math.cos(this.phase * 0.5) * 0.012 * run, Math.abs(Math.sin(this.phase * 0.5)) * 0.018 * run - Math.sin(this.grab * Math.PI) * 0.035, 0)
+    this.hold.position.set(Math.cos(this.phase * 0.5) * 0.012 * run, Math.abs(Math.sin(this.phase * 0.5)) * 0.018 * run - Math.sin(this.grab * Math.PI) * 0.035 + this.charge * 0.03, this.charge * 0.14)
   }
 }
