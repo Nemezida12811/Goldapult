@@ -386,8 +386,9 @@ describe('переклади', () => {
 describe('категорії й складність', () => {
   it('у кожній категорії щонайменше три питання кожного рівня', () => {
     for (const cat of Object.keys(CATS) as CatId[]) for (const level of [1, 2, 3])
-      expect(quiz.filter(q => q.cat === cat && q.level === level).length, `${cat} ${level}`).toBeGreaterThanOrEqual(3)
+      expect(quiz.filter(q => q.cat === cat && q.level === level).length, `${cat} ${level}`).toBeGreaterThanOrEqual(5)
     expect(new Set(quiz.map(q => q.rows[0][0])).size).toBe(quiz.length)
+    for (const list of [rankedQuestions, aboutQuestions.map(q => ({q: q.self}))]) expect(new Set(list.map(q => q.q)).size).toBe(list.length)
     for (const l of [1, 2, 3]) expect(rankedQuestions.filter(q => q.level === l).length).toBeGreaterThanOrEqual(7)
   })
   it('складність росте протягом гри', () => {

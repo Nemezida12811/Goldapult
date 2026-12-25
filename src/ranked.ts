@@ -37,7 +37,29 @@ PlayStation; Nintendo 64; PlayStation 2; Xbox
 Що запатентували чи випробували найраніше? // Which was patented or first tested earliest? // Что запатентовали или испытали раньше всего?
 Телефон Белла / Bell’s telephone / Телефон Белла; Лампа Едісона / Edison’s light bulb / Лампа Эдисона; Кінескоп Едісона / Edison’s Kinetoscope / Кинетоскоп Эдисона; Літак братів Райт / The Wright brothers’ plane / Самолёт братьев Райт
 Яка країна найбільша за площею? // Which country is the largest by area? // Какая страна самая большая по площади?
-Іспанія / Spain / Испания; Швеція / Sweden / Швеция; Німеччина / Germany / Германия; Італія / Italy / Италия`, `
+Іспанія / Spain / Испания; Швеція / Sweden / Швеция; Німеччина / Germany / Германия; Італія / Italy / Италия
+Яка з цих країн займає найбільшу площу? // Which of these countries covers the largest area? // Какая из этих стран занимает наибольшую площадь?
+Бразилія / Brazil / Бразилия; Австралія / Australia / Австралия; Індія / India / Индия; Аргентина / Argentina / Аргентина
+Яка з цих країн Африки найнаселеніша? // Which of these African countries is the most populous? // Какая из этих стран Африки самая населённая?
+Ефіопія / Ethiopia / Эфиопия; Єгипет / Egypt / Египет; Танзанія / Tanzania / Танзания; Кенія / Kenya / Кения
+Який застосунок для спілкування з’явився найраніше? // Which messaging app appeared first? // Какое приложение для общения появилось раньше всех?
+Skype; WhatsApp; Viber; Telegram
+Яке місто найпівнічніше? // Which city is the northernmost? // Какой город самый северный?
+Київ / Kyiv / Киев; Париж / Paris / Париж; Рим / Rome / Рим; Афіни / Athens / Афины
+Який мультфільм вийшов найраніше? // Which animated film came out first? // Какой мультфильм вышел раньше всех?
+«Шрек» / Shrek / «Шрек»; «У пошуках Немо» / Finding Nemo / «В поисках Немо»; «Рататуй» / Ratatouille / «Рататуй»; «Угору» / Up / «Вверх»
+Яка з цих ігор вийшла найраніше? // Which of these games was released first? // Какая из этих игр вышла раньше всех?
+Minecraft; Fortnite; Among Us; Elden Ring
+Який птах найважчий? // Which bird is the heaviest? // Какая птица самая тяжёлая?
+Страус / Ostrich / Страус; Ему / Emu / Эму; Лебідь-шипун / Mute swan / Лебедь-шипун; Білоголовий орлан / Bald eagle / Белоголовый орлан
+Де найбільша частка води? // Which has the highest water content? // Где самая большая доля воды?
+Огірок / Cucumber / Огурец; Кавун / Watermelon / Арбуз; Апельсин / Orange / Апельсин; Банан / Banana / Банан
+Який інструмент звучить найнижче? // Which instrument sounds the lowest? // Какой инструмент звучит ниже всех?
+Контрабас / Double bass / Контрабас; Віолончель / Cello / Виолончель; Альт / Viola / Альт; Скрипка / Violin / Скрипка
+Що винайшли найраніше? // Which was invented first? // Что изобрели раньше всего?
+Паровоз / Steam locomotive / Паровоз; Дрезина Дреза, предок велосипеда / Draisine, the first bicycle / Дрезина Дреза, предок велосипеда; Автомобіль Бенца / Benz’s car / Автомобиль Бенца; Літак / Aeroplane / Самолёт
+Яка планета обертається навколо Сонця найдовше? // Which planet takes the longest to orbit the Sun? // Какая планета дольше всех обращается вокруг Солнца?
+Уран / Uranus / Уран; Сатурн / Saturn / Сатурн; Юпітер / Jupiter / Юпитер; Марс / Mars / Марс`, `
 Яка гора найвища? // Which mountain is the highest? // Какая гора самая высокая?
 Аконкагуа / Aconcagua / Аконкагуа; Деналі / Denali / Денали; Кіліманджаро / Kilimanjaro / Килиманджаро; Ельбрус / Elbrus / Эльбрус
 У якому місті живе найбільше людей у міських межах, без передмість? // Which city has the most people within city limits, without suburbs? // В каком городе живёт больше всего людей в городской черте, без пригородов?
@@ -73,7 +95,29 @@ Half-Life; GTA III; World of Warcraft; Portal
 Яка пустеля найбільша? // Which desert is the largest? // Какая пустыня самая большая?
 Аравійська / Arabian / Аравийская; Гобі / Gobi / Гоби; Калахарі / Kalahari / Калахари; Атакама / Atacama / Атакама
 Якого елемента в тілі людини найбільше за масою? // Which element makes up most of the human body by mass? // Какого элемента в теле человека больше всего по массе?
-Кисень / Oxygen / Кислород; Вуглець / Carbon / Углерод; Водень / Hydrogen / Водород; Азот / Nitrogen / Азот`, `
+Кисень / Oxygen / Кислород; Вуглець / Carbon / Углерод; Водень / Hydrogen / Водород; Азот / Nitrogen / Азот
+Яка альпійська вершина найвища? // Which Alpine peak is the highest? // Какая альпийская вершина самая высокая?
+Монблан / Mont Blanc / Монблан; Маттергорн / Matterhorn / Маттерхорн; Ґросґлокнер / Grossglockner / Гросглокнер; Цугшпітце / Zugspitze / Цугшпитце
+Яке море найсолоніше? // Which sea is the saltiest? // Какое море самое солёное?
+Червоне / Red Sea / Красное; Середземне / Mediterranean / Средиземное; Чорне / Black Sea / Чёрное; Балтійське / Baltic Sea / Балтийское
+На якій планеті найсильніше тяжіння? // Which planet has the strongest gravity? // На какой планете самое сильное притяжение?
+Юпітер / Jupiter / Юпитер; Нептун / Neptune / Нептун; Земля / Earth / Земля; Марс / Mars / Марс
+У якому штаті США найбільше жителів? // Which US state has the most residents? // В каком штате США больше всего жителей?
+Каліфорнія / California / Калифорния; Техас / Texas / Техас; Флорида / Florida / Флорида; Нью-Йорк / New York / Нью-Йорк
+Хто з художників народився найраніше? // Which artist was born first? // Кто из художников родился раньше всех?
+Леонардо да Вінчі / Leonardo da Vinci / Леонардо да Винчи; Рембрандт / Rembrandt / Рембрандт; Ван Гог / Van Gogh / Ван Гог; Пікассо / Picasso / Пикассо
+Хто з учених народився найраніше? // Which scientist was born first? // Кто из учёных родился раньше всех?
+Коперник / Copernicus / Коперник; Галілей / Galileo / Галилей; Ньютон / Newton / Ньютон; Дарвін / Darwin / Дарвин
+Де найбільше вітаміну C на 100 грамів? // Which has the most vitamin C per 100 grams? // Где больше всего витамина C на 100 граммов?
+Червоний солодкий перець / Red bell pepper / Красный сладкий перец; Ківі / Kiwi / Киви; Лимон / Lemon / Лимон; Яблуко / Apple / Яблоко
+Який гурт заснували найраніше? // Which band was formed first? // Какую группу основали раньше всех?
+The Beatles; Queen; Nirvana; Linkin Park
+Який браузер з’явився найраніше? // Which browser appeared first? // Какой браузер появился раньше всех?
+Internet Explorer; Safari; Firefox; Chrome
+У кого найбільше постійних зубів? // Which has the most permanent teeth? // У кого больше всего постоянных зубов?
+Собака / Dog / Собака; Людина / Human / Человек; Кішка / Cat / Кошка; Миша / Mouse / Мышь
+Якого елемента в земній корі найбільше за масою? // Which element makes up most of Earth’s crust by mass? // Какого элемента в земной коре больше всего по массе?
+Кисень / Oxygen / Кислород; Кремній / Silicon / Кремний; Алюміній / Aluminium / Алюминий; Залізо / Iron / Железо`, `
 Яка вершина найвища? // Which peak is the highest? // Какая вершина самая высокая?
 К2 / K2 / К2; Канченджанга / Kangchenjunga / Канченджанга; Лхоцзе / Lhotse / Лхоцзе; Макалу / Makalu / Макалу
 Яка держава має найбільшу територію? // Which state has the largest territory? // Какое государство имеет самую большую территорию?
@@ -105,6 +149,28 @@ Dragon Ball; «Покемон» / Pokémon / «Покемон»; One Piece; «Н
 Яка зоря найяскравіша на нічному небі? // Which star is the brightest in the night sky? // Какая звезда самая яркая на ночном небе?
 Сіріус / Sirius / Сириус; Канопус / Canopus / Канопус; Арктур / Arcturus / Арктур; Бетельгейзе / Betelgeuse / Бетельгейзе
 Де найбільше калорій на 100 грамів? // Which has the most calories per 100 grams? // Где больше всего калорий на 100 граммов?
-Соняшникова олія / Sunflower oil / Подсолнечное масло; Вершкове масло / Butter / Сливочное масло; Волоські горіхи / Walnuts / Грецкие орехи; Молочний шоколад / Milk chocolate / Молочный шоколад`]
+Соняшникова олія / Sunflower oil / Подсолнечное масло; Вершкове масло / Butter / Сливочное масло; Волоські горіхи / Walnuts / Грецкие орехи; Молочний шоколад / Milk chocolate / Молочный шоколад
+Який восьмитисячник найвищий? // Which of these eight-thousanders is the highest? // Какой восьмитысячник самый высокий?
+Чо-Ойю / Cho Oyu / Чо-Ойю; Дхаулаґірі / Dhaulagiri / Дхаулагири; Аннапурна / Annapurna / Аннапурна; Шишабангма / Shishapangma / Шишабангма
+Яке озеро найглибше? // Which lake is the deepest? // Какое озеро самое глубокое?
+Байкал / Baikal / Байкал; Танганьїка / Tanganyika / Танганьика; Малаві / Malawi / Малави; Верхнє / Superior / Верхнее
+У якої країни найбільша територія? // Which country has the most land? // У какой страны самая большая территория?
+Перу / Peru / Перу; Ангола / Angola / Ангола; Колумбія / Colombia / Колумбия; Ефіопія / Ethiopia / Эфиопия
+Який метал найкраще проводить струм? // Which of these metals conducts electricity best? // Какой из этих металлов лучше всего проводит ток?
+Мідь / Copper / Медь; Золото / Gold / Золото; Алюміній / Aluminium / Алюминий; Залізо / Iron / Железо
+Якого елемента найбільше у Всесвіті за масою? // Which element is the most abundant in the Universe by mass? // Какого элемента больше всего во Вселенной по массе?
+Водень / Hydrogen / Водород; Гелій / Helium / Гелий; Кисень / Oxygen / Кислород; Залізо / Iron / Железо
+Яка імперія припинила існування найраніше? // Which empire ended first? // Какая империя прекратила существование раньше всех?
+Західна Римська / Western Roman / Западная Римская; Візантійська / Byzantine / Византийская; Британська / British / Британская; Османська / Ottoman / Османская
+Який фантастичний роман видали найраніше? // Which sci-fi novel was published first? // Какой фантастический роман издали раньше всех?
+«20 000 льє під водою» / Twenty Thousand Leagues Under the Seas / «20 000 льё под водой»; «Машина часу» / The Time Machine / «Машина времени»; «Дюна» / Dune / «Дюна»; «Нейромант» / Neuromancer / «Нейромант»
+Який апарат запустили найраніше? // Which spacecraft was launched first? // Какой аппарат запустили раньше всех?
+«Піонер-10» / Pioneer 10 / «Пионер-10»; «Вояджер-2» / Voyager 2 / «Вояджер-2»; «Вояджер-1» / Voyager 1 / «Вояджер-1»; «Кассіні» / Cassini / «Кассини»
+У клітинах кого найбільше хромосом? // Whose cells have the most chromosomes? // В клетках кого больше всего хромосом?
+Собака / Dog / Собака; Кінь / Horse / Лошадь; Людина / Human / Человек; Кішка / Cat / Кошка
+Що кипить за найвищої температури? // Which boils at the highest temperature? // Что кипит при самой высокой температуре?
+Вода / Water / Вода; Етанол / Ethanol / Этанол; Ацетон / Acetone / Ацетон; Діетиловий ефір / Diethyl ether / Диэтиловый эфир
+Яка зоря найближча до нас? // Which star is closest to us? // Какая звезда ближе всего к нам?
+Сіріус / Sirius / Сириус; Проціон / Procyon / Процион; Вега / Vega / Вега; Арктур / Arcturus / Арктур`]
 
 export const rankedItems = text.flatMap((block, l) => rowsOf(block).map(rows => ({level: l + 1, rows})))
