@@ -1,12 +1,14 @@
 import {PALMS, PEEL_FLIGHT, freeFloor, type P3} from './layout'
-import {aboutQuestions, shuffled, shuffleOptions, type AboutQuestion, type Question} from './questions'
+import {CATS, type CatId} from './quiz'
+import {aboutQuestions, shuffled, shuffleOptions, type AboutQuestion, type Question, type Ref} from './questions'
 
 /** classic: івенти й питання про гравців; ranked: «Ймовірність», варіанти за місцями. */
 export type Mode = 'classic' | 'ranked'
 export type EventKind = 'crush' | 'monkeys' | 'winter' | 'gulls'
 export const EVENTS: EventKind[] = ['crush', 'monkeys', 'winter', 'gulls']
 /** about — гравець потай відповідає на питання про себе. */
-export type Phase = 'lobby' | 'about' | 'question' | 'cut' | 'result' | 'end'
+/** pick — черговий гравець вибирає категорію. */
+export type Phase = 'lobby' | 'pick' | 'about' | 'question' | 'cut' | 'result' | 'end'
 
 export interface Player {
   id: string
@@ -23,6 +25,7 @@ export interface GameState {
   round: number
   rounds: number
   question: string
+  ref: Ref | null // щоб кожен побачив питання своєю мовою
   options: string[]
   correct: number | null
   order: number[] // у якій послідовності ріжуться мотузки
@@ -37,8 +40,11 @@ export interface GameState {
   event: EventKind | null
   crush: Record<string, string> // хто до кого відчуває симпатію
   peels: number[] // шкурки на підлозі: id, x, z, …
-  about: {id: string; q: string; options: string[]} | null
+  about: {id: string; q: string; options: string[]; ref: Ref} | null
   author: string | null // про кого питання: спостерігає згори
+  pick: {id: string; cats: CatId[]} | null // чия черга й три категорії, четвертий варіант випадковий
+  cat: CatId | null
+  level: number | null // складність 1..3, нема у власних питань
   tester: boolean
   paused: boolean
 }
@@ -58,6 +64,7 @@ export type Action =
   | {t: 'kick'; d: P3}
   | {t: 'press'}
   | {t: 'answer'; i: number}
+  | {t: 'pick'; i: number}
   | {t: 'slip'; id: number; x: number; z: number}
 
 /** Разові події івентів, щоб усі показали їх водночас. */
@@ -108,6 +115,9 @@ export const CUT_TOTAL = CUT_FIRST + CUT_STEP * 2 + 2800
 export const REVEAL = CUT_FIRST + CUT_STEP * 2 + 1100 // коли світиться правильна катапульта
 export const RESULT_TIME = 6000
 export const ABOUT_TIME = 25_000
+export const PICK_TIME = 15_000
+/** Складність за раундом: перша третина гри легка, друга середня, третя складна. */
+export const levelOf = (round: number, rounds: number) => Math.min(3, 1 + Math.floor((3 * (round - 1)) / Math.max(1, rounds)))
 export const EVENT_EVERY = 3
 export const ABOUT_EVERY = 4
 export const POOP_EVERY = 5000
@@ -121,13 +131,17 @@ export const RAGE_TIME = 10_000 // відлік від моменту, коли 
 export const STAND_UP = 2500 // скільки лежить після удару
 const SAFE_AFTER_HIT = 3500 // встигнути підвестися й відійти, щоб гравця не можна було буцати без упину
 
+export type TestNote = 'tStart' | 'tCrush' | 'tAbout' | 'tWait' | 'tNothing' | 'tFull'
+
 /** Хід гри. Працює лише в браузері хоста, золото спільне для всіх. */
 export class Game {
   phase: Phase = 'lobby'
   players = new Map<string, Player>()
   settings: Settings = {mode: 'classic', tester: false, rounds: 8, seconds: 60, gold: 30, button: 'all'}
   private source: Question[] = []
-  private deck: Question[] = []
+  private used = new Set<Question>() // не повторюємо, поки є нові
+  private pick: {id: string; cats: CatId[]; at: number} | null = null
+  private lastPicker = ''
   private aboutDeck: AboutQuestion[] = []
   private about: {id: string; item: AboutQuestion; at: number} | null = null
   private author: string | null = null
@@ -185,6 +199,7 @@ export class Game {
     if (!this.players.delete(id)) return
     this.dirty = true
     if (this.about?.id === id) this.skipAbout()
+    if (this.pick?.id === id) this.choose(3)
     if (this.author === id) this.author = null
     if (this.event === 'crush') this.pairUp()
     if (this.phase === 'question') this.checkReady()
@@ -197,13 +212,12 @@ export class Game {
   start(questions: Question[], settings: Settings) {
     this.settings = settings
     this.source = questions
-    this.deck = []
     this.rounds = Math.min(settings.rounds, questions.length)
     if (!this.rounds) return
     this.round = 0
     this.startGold = settings.gold
     this.eventBag = []
-    this.lastAuthor = ''
+    this.lastAuthor = this.lastPicker = ''
     this.pausedLeft = null
     this.gold.reset(settings.gold)
     this.nextRound()
@@ -212,7 +226,7 @@ export class Game {
   toLobby() {
     this.phase = 'lobby'
     this.current = null
-    this.author = this.about = null
+    this.author = this.about = this.pick = null
     this.setEvent(null)
     this.gold.reset(0)
     for (const p of this.players.values()) p.ready = false
@@ -223,6 +237,10 @@ export class Game {
     const p = this.players.get(id)
     if (!p || !a) return
     if (a.t === 'answer') return this.answer(id, a.i)
+    if (a.t === 'pick') {
+      if (this.pick?.id === id && Number.isInteger(a.i) && a.i >= 0 && a.i < 4) this.choose(a.i)
+      return
+    }
     if (id === this.author) return // автор питання лише дивиться
     if (a.t === 'slip') return this.slip(id, a)
     if (a.t === 'kick') return this.kick(id, a.d) // бешкетувати можна й у лобі
@@ -290,7 +308,7 @@ export class Game {
     if (!this.aboutDeck.length) this.aboutDeck = shuffled(aboutQuestions)
     const item = this.aboutDeck.pop()!
     this.lastAuthor = id
-    this.author = null
+    this.author = this.current = this.pick = null
     this.about = {id, item: {...item, options: shuffled(item.options)}, at: this.now()}
     this.phase = 'about'
     this.endsAt = this.now() + ABOUT_TIME
@@ -300,7 +318,7 @@ export class Game {
     const a = this.about
     if (this.phase !== 'about' || a?.id !== id || !Number.isInteger(i) || i < 0 || i > 3) return
     const name = this.players.get(id)!.name
-    this.current = {q: a.item.other.replace('{name}', name), options: a.item.options, correct: i}
+    this.current = {q: a.item.other.replace('{name}', () => name), options: a.item.options, correct: i, ref: {b: 'about', i: a.item.i, name}}
     this.author = id
     this.about = null
     if (this.event === 'crush') this.pairUp()
@@ -373,21 +391,21 @@ export class Game {
 
   // ---------- Режим тестера ----------
 
-  /** Команди з панелі тестера. Повертає пояснення, якщо виконати не можна. */
-  test(cmd: string): string | null {
+  /** Команди з панелі тестера. Повертає ключ пояснення, якщо виконати не можна. */
+  test(cmd: string): TestNote | null {
     const live = this.phase !== 'lobby' && this.phase !== 'end'
-    if (!this.settings.tester || !live) return 'Спершу почни гру'
+    if (!this.settings.tester || !live) return 'tStart'
     if (cmd === 'none' || EVENTS.includes(cmd as EventKind)) {
-      if (cmd === 'crush' && this.active().length < 2) return 'Для симпатії треба щонайменше двоє, додай бота'
+      if (cmd === 'crush' && this.active().length < 2) return 'tCrush'
       this.setEvent(cmd === 'none' ? null : (cmd as EventKind))
       this.eventAt = this.now() + 800
     } else if (cmd === 'about') {
-      if (this.players.size < 2) return 'Для питання про гравця треба щонайменше двоє, додай бота'
-      if (this.phase !== 'question') return 'Дочекайся наступного питання'
+      if (this.players.size < 2) return 'tAbout'
+      if (this.phase !== 'question') return 'tWait'
       this.gold.restack()
       this.startAbout()
     } else if (cmd === 'cut') {
-      if (this.phase !== 'question') return 'Зараз нема що завершувати'
+      if (this.phase !== 'question') return 'tNothing'
       this.startCut()
     } else if (cmd === 'next') {
       if (this.gold.total() === 0) this.gold.reset(this.startGold)
@@ -411,7 +429,10 @@ export class Game {
     if (this.phase === 'lobby' || this.phase === 'end') return
     if (this.pausedLeft !== null) this.endsAt = this.now() + this.pausedLeft
     const left = this.endsAt - this.now()
-    if (this.phase === 'about') {
+    if (this.phase === 'pick') {
+      const k = this.pick!
+      if (this.players.get(k.id)?.bot ? this.now() - k.at > 2000 : left <= 0) this.choose(this.players.get(k.id)?.bot ? Math.floor(Math.random() * 4) : 3)
+    } else if (this.phase === 'about') {
       const a = this.about!
       if (this.players.get(a.id)?.bot && this.now() - a.at > 2500) this.answer(a.id, Math.floor(Math.random() * 4))
       else if (left <= 0) this.skipAbout()
@@ -461,6 +482,7 @@ export class Game {
       round: this.round,
       rounds: this.rounds,
       question: this.current?.q ?? '',
+      ref: this.current?.ref ?? null,
       options: this.current?.options ?? [],
       correct: revealed && this.current ? this.current.correct : null,
       second: revealed ? this.current?.second ?? null : null,
@@ -470,8 +492,11 @@ export class Game {
       event: this.event,
       crush: this.crush,
       peels: [...this.peels].flatMap(([id, p]) => [id, Math.round(p.x * 100) / 100, Math.round(p.z * 100) / 100]),
-      about: this.about && {id: this.about.id, q: this.about.item.self, options: this.about.item.options},
+      about: this.about && {id: this.about.id, q: this.about.item.self, options: this.about.item.options, ref: {b: 'about', i: this.about.item.i}},
       author: this.author,
+      pick: this.pick && {id: this.pick.id, cats: this.pick.cats},
+      cat: this.current?.cat ?? null,
+      level: this.phase === 'pick' ? this.level : this.current?.level ?? null,
       tester: this.settings.tester,
       paused: this.pausedLeft !== null,
       left: Math.max(0, Math.round(this.endsAt - this.now())),
@@ -482,18 +507,46 @@ export class Game {
     }
   }
 
-  private draw() {
-    if (!this.deck.length) this.deck = shuffled(this.source).map(q => shuffleOptions(q))
-    return this.deck.pop()!
+  private get level() { return levelOf(this.round, this.rounds) }
+  /** Питання потрібної складності (й категорії), спершу ті, яких ще не було. */
+  private draw(cat?: CatId) {
+    let pool = this.source.filter(q => (q.level ?? this.level) === this.level && (!cat || q.cat === cat))
+    if (!pool.length) pool = this.source
+    let fresh = pool.filter(q => !this.used.has(q))
+    if (!fresh.length) {
+      pool.forEach(q => this.used.delete(q))
+      fresh = pool
+    }
+    const q = shuffled(fresh)[0]
+    this.used.add(q)
+    return shuffleOptions(q)
+  }
+  /** Черга йде в порядку входу до кімнати. */
+  private startPick() {
+    const ids = [...this.players.keys()]
+    const id = ids[(ids.indexOf(this.lastPicker) + 1) % ids.length]
+    this.lastPicker = id
+    this.pick = {id, cats: shuffled(Object.keys(CATS) as CatId[]).slice(0, 3), at: this.now()}
+    this.phase = 'pick'
+    this.endsAt = this.now() + PICK_TIME
+    this.dirty = true
+  }
+  /** 0..2 — запропоновані категорії, 3 — випадкова з решти. */
+  private choose(i: number) {
+    const {cats} = this.pick!
+    this.pick = null
+    this.current = this.draw(cats[i] ?? shuffled((Object.keys(CATS) as CatId[]).filter(c => !cats.includes(c)))[0])
+    this.ask()
   }
   private nextRound() {
     this.round++
-    this.author = this.about = null
+    this.author = this.about = this.pick = this.current = null
     this.bonus = 0
     this.pausedLeft = null
     const classic = this.settings.mode === 'classic'
     this.setEvent(classic && this.round % EVENT_EVERY === 0 ? this.pickEvent() : null)
     if (classic && this.round % ABOUT_EVERY === 0 && this.players.size >= 2) this.startAbout()
+    else if (this.source[0].cat && this.players.size) this.startPick()
     else {
       this.current = this.draw()
       this.ask()
@@ -524,10 +577,10 @@ export class Game {
   }
   private finish() {
     this.phase = 'end'
-    this.author = this.about = null
+    this.author = this.about = this.pick = null
     this.setEvent(null)
     this.dirty = true
   }
 }
 
-export const cleanName = (n: unknown) => String(n ?? '').trim().slice(0, 14) || 'Гравець'
+export const cleanName = (n: unknown) => String(n ?? '').trim().slice(0, 14) || 'Player'

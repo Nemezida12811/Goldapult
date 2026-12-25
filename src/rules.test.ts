@@ -1,16 +1,22 @@
 import {describe, expect, it} from 'vitest'
 import {PLATE, VAULT, toLocal, toWorld} from './layout'
 import {CARRY_MAX, GoldSim} from './physics'
-import {aboutQuestions, defaultQuestions, parseQuestions, rankedQuestions, shuffleOptions} from './questions'
-import {CUT_TOTAL, Game, RESULT_TIME, type Fx, type Kick, type Mode} from './rules'
+import {ukBank, aboutQuestions, defaultQuestions, parseQuestions, rankedQuestions, shuffleOptions} from './questions'
+import {CUT_TOTAL, Game, PICK_TIME, RESULT_TIME, levelOf, type Fx, type Kick, type Mode} from './rules'
 import {shiftPitch} from './sfx'
+import {ui} from './lang/ui'
+import {banks, guessLang} from './i18n'
+import {CATS, quiz, type CatId} from './quiz'
 
-async function setup(names = ['a', 'b'], button: 'all' | 'any' = 'all', gold = 30, mode: Mode = 'classic', rounds = 3) {
+/** Без категорій раунд починається одразу з питання. */
+const plain = defaultQuestions.map(({cat: _, level: _l, ...q}) => q)
+
+async function setup(names = ['a', 'b'], button: 'all' | 'any' = 'all', gold = 30, mode: Mode = 'classic', rounds = 3, withCats = false) {
   let t = 0
   const sim = await GoldSim.create()
   const g = new Game(sim, () => t)
   names.forEach(n => { g.join(n, n); sim.setPlayer(n, {x: 0, y: 0, z: 9}) })
-  g.start(mode === 'ranked' ? rankedQuestions : defaultQuestions, {mode, tester: true, rounds, seconds: 60, gold, button})
+  g.start(mode === 'ranked' ? rankedQuestions : withCats ? defaultQuestions : plain, {mode, tester: true, rounds, seconds: 60, gold, button})
   const pass = (ms: number) => {
     for (let i = 0; i < ms; i += 50) { t += 50; sim.step(0.05); g.tick() }
   }
@@ -300,7 +306,7 @@ describe('івенти', () => {
       for (const [k, v] of Object.entries(c)) expect(k).not.toBe(v)
     }
     const solo = await setup(['a'])
-    expect(solo.g.test('crush')).toContain('бота')
+    expect(solo.g.test('crush')).toBe('tCrush')
   })
   it('мавпи кидають шкурки, на яких падають і гублять золото', async () => {
     const {g, sim, pass} = await setup()
@@ -346,5 +352,81 @@ describe('івенти', () => {
       expect(q.other).toContain('{name}')
       expect(new Set(q.options).size).toBe(4)
     }
+  })
+})
+
+describe('переклади', () => {
+  it('кожне питання має переклад із тими самими варіантами', () => {
+    for (const bank of [banks.en, banks.ru]) for (const b of ['classic', 'ranked', 'about'] as const) {
+      expect(bank[b]).toHaveLength(ukBank[b].length)
+      const skip = b === 'about' ? 2 : 1
+      bank[b].forEach((row, i) => {
+        expect(row).toHaveLength(skip + 4)
+        expect(new Set(row.slice(skip)).size).toBe(4)
+        if (b === 'about') expect(row[1]).toContain('{name}')
+        // Числа мають стояти на тих самих місцях
+        row.forEach((s, k) => { if (/^\d+$/.test(ukBank[b][i][k])) expect(s).toBe(ukBank[b][i][k]) })
+      })
+    }
+  })
+  it('підстановки в інтерфейсі однакові в усіх мовах', () => {
+    const holes = (s: string) => (s.match(/\{\w+\}/g) ?? []).sort().join()
+    for (const row of Object.values(ui)) {
+      expect(row.every(s => s.length > 0)).toBe(true)
+      expect(new Set(row.map(holes)).size).toBe(1)
+    }
+  })
+  it('мова береться зі збереженої, потім із браузера, інакше англійська', () => {
+    expect(guessLang('ru', ['uk-UA'])).toBe('ru')
+    expect(guessLang(null, ['sk-SK', 'uk-UA', 'en'])).toBe('uk')
+    expect(guessLang(null, ['de'])).toBe('en')
+  })
+})
+
+describe('категорії й складність', () => {
+  it('у кожній категорії щонайменше три питання кожного рівня', () => {
+    for (const cat of Object.keys(CATS) as CatId[]) for (const level of [1, 2, 3])
+      expect(quiz.filter(q => q.cat === cat && q.level === level).length, `${cat} ${level}`).toBeGreaterThanOrEqual(3)
+    expect(new Set(quiz.map(q => q.rows[0][0])).size).toBe(quiz.length)
+    for (const l of [1, 2, 3]) expect(rankedQuestions.filter(q => q.level === l).length).toBeGreaterThanOrEqual(7)
+  })
+  it('складність росте протягом гри', () => {
+    expect(Array.from({length: 8}, (_, i) => levelOf(i + 1, 8))).toEqual([1, 1, 1, 2, 2, 2, 3, 3])
+    expect(Array.from({length: 5}, (_, i) => levelOf(i + 1, 5))).toEqual([1, 1, 2, 2, 3])
+    expect(levelOf(30, 8)).toBe(3)
+  })
+  it('гравці вибирають по черзі, питання відповідає вибору й рівню', async () => {
+    const {g} = await setup(['a', 'b', 'c'], 'all', 30, 'classic', 9, true)
+    const turns: string[] = []
+    const seen = new Set<string>()
+    for (let i = 1; i <= 9; i++) {
+      const s = g.snapshot()
+      if (s.phase === 'about') { g.test('next'); continue }
+      expect(s).toMatchObject({phase: 'pick', question: '', level: levelOf(i, 9)})
+      const {id, cats} = s.pick!
+      expect(new Set(cats).size).toBe(3)
+      turns.push(id)
+      g.action(id === 'a' ? 'b' : 'a', {t: 'pick', i: 0}) // чужа черга
+      expect(g.phase).toBe('pick')
+      const k = i % 4
+      g.action(id, {t: 'pick', i: k})
+      const q = g.snapshot()
+      expect(q).toMatchObject({phase: 'question', level: levelOf(i, 9), pick: null})
+      if (k < 3) expect(q.cat).toBe(cats[k])
+      else expect(cats).not.toContain(q.cat)
+      expect(seen.has(q.question)).toBe(false)
+      seen.add(q.question)
+      g.test('next')
+    }
+    expect(turns).toEqual(['a', 'b', 'c', 'a', 'b', 'c', 'a'])
+  })
+  it('якщо не вибрали вчасно або вийшли, категорія випадкова', async () => {
+    const {g, pass} = await setup(['a', 'b'], 'all', 30, 'classic', 8, true)
+    pass(PICK_TIME + 100)
+    expect(g.phase).toBe('question')
+    g.test('next')
+    expect(g.snapshot().pick!.id).toBe('b')
+    g.leave('b')
+    expect(g.phase).toBe('question')
   })
 })

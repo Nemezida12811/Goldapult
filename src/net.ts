@@ -1,3 +1,4 @@
+import {t} from './i18n'
 import {joinRoom, type JsonValue} from 'trystero'
 
 export type MsgType = 'hello' | 'state' | 'act' | 'pos' | 'gold' | 'kick' | 'fall' | 'fx' | 'snow' | 'bot' | 'full'
@@ -43,7 +44,7 @@ export async function connect(code: string, h: NetHandlers): Promise<Net> {
   room.onError(e => {
     console.warn('[p2p]', e.code, e.message)
     if (e.code === 'peer-connect-failed')
-      h.onError('Не вдалося з’єднатися з одним із гравців напряму: заважає NAT або фаєрвол. Спробуйте іншу мережу чи роздачу з телефона.')
+      h.onError(t('noPeer'))
   })
   const {peerId: selfId} = await room.getSelf()
   room.onPeerJoin(({peerId}) => h.onJoin(peerId))

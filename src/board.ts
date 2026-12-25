@@ -87,7 +87,7 @@ export class Board extends THREE.Group {
     g.fillStyle = '#e8b04b'
     g.font = `600 40px ${FONT}`
     g.textAlign = 'left'
-    g.fillText(v.title, 56, 62)
+    g.fillText(v.title, 56, 62, W - 260)
     g.textAlign = 'right'
     g.fillStyle = v.urgent ? '#ff6a5c' : '#e8b04b'
     g.font = `700 58px ${FONT}`

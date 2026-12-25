@@ -40,9 +40,9 @@ code{color:var(--ink);font-size:.8rem}
 .check small{display:block;color:var(--dim);font-size:.82rem}
 #settings{left:50%;transform:translate(-50%,-50%);z-index:5;background:#1e1030}
 #mode-info{font-size:.82rem}
-#about{left:50%;transform:translate(-50%,-50%);width:min(520px,calc(100vw - 28px));z-index:4;background:#1e1030}
-#about-options{display:grid;grid-template-columns:1fr 1fr;gap:10px}
-#about-options button{min-height:62px;font-size:1.05rem}
+#choice{left:50%;transform:translate(-50%,-50%);width:min(520px,calc(100vw - 28px));z-index:4;background:#1e1030}
+#choice-options{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+#choice-options button{min-height:62px;font-size:1.05rem}
 #mess{position:absolute;inset:0}
 #mess canvas{position:absolute;inset:0;width:100%;height:100%;transition:opacity .6s;animation:plop .16s ease-out}
 #mess canvas.off{opacity:0}
@@ -86,6 +86,7 @@ body.touch #keys{display:none}
 #prompt kbd:not(:first-child){margin-left:14px}
 #purse{position:absolute;left:16px;bottom:18px;display:flex;gap:22px;background:rgba(30,16,48,.9);border-radius:12px;padding:8px 22px;color:var(--dim);font-size:.82rem}
 #purse span{display:grid;justify-items:center;white-space:nowrap}
+#purse em{font-style:normal}
 #purse b{font:700 1.5rem/1.1 Unbounded,sans-serif;color:var(--gold);font-variant-numeric:tabular-nums}
 .score{display:grid;gap:2px}
 .score b{font:700 3.4rem/1 Unbounded,sans-serif;color:var(--gold)}

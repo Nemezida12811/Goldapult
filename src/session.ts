@@ -2,7 +2,7 @@ import {Bot} from './bots'
 import {connect, offline, type MsgType, type Net} from './net'
 import type {GoldPacket, GoldSim} from './physics'
 import type {Question} from './questions'
-import {Game, type Action, type Fx, type GameState, type Kick, type Settings} from './rules'
+import {Game, type Action, type Fx, type GameState, type Kick, type Settings, type TestNote} from './rules'
 
 export type Pos = [number, number, number, number] // x, y, z, поворот
 
@@ -86,12 +86,12 @@ export class Session {
   start(q: Question[], s: Settings) { this.game?.start(q, s) }
   toLobby() { this.game?.toLobby() }
   /** Панель тестера: команди правил плюс боти. */
-  test(cmd: string): string | null {
+  test(cmd: string, botName = 'Bot'): TestNote | null {
     const g = this.game
     if (!g) return null
     if (cmd === 'bot') {
       const id = `bot-${++this.botNo}`
-      if (!g.join(id, `Бот ${this.botNo}`, true)) return 'Кімната повна'
+      if (!g.join(id, `${botName} ${this.botNo}`, true)) return 'tFull'
       this.bots.set(id, new Bot(id, this.bots.size))
       return null
     }

@@ -24,87 +24,89 @@
     <div id="prompt"></div>
   </div>
   <div id="purse">
-    <span><b id="g-total">0</b>злитків у команди</span>
-    <span><b id="g-carry">0</b>у руках</span>
-    <span><b id="g-bets">0</b>на катапультах</span>
+    <span><b id="g-total">0</b><em data-i="gTotal">злитків у команди</em></span>
+    <span><b id="g-carry">0</b><em data-i="gCarry">у руках</em></span>
+    <span><b id="g-bets">0</b><em data-i="gBets">на катапультах</em></span>
   </div>
-  <div id="corner"><button data-settings type="button">Налаштування</button><button id="leave" type="button">Вийти</button></div>
+  <div id="corner"><button data-settings type="button" data-i="settings">Налаштування</button><button id="leave" type="button" data-i="leave">Вийти</button></div>
   <div id="touch">
     <div id="stick"><i></i></div>
-    <div id="pads"><button data-k="use" type="button">Взяти</button><button data-k="jump" type="button">Стрибок</button><button data-k="kick" type="button">Пінок</button><button data-k="throw" type="button">Кинути</button></div>
+    <div id="pads"><button data-k="use" type="button" data-i="take">Взяти</button><button data-k="jump" type="button" data-i="jump">Стрибок</button><button data-k="kick" type="button" data-i="kick">Пінок</button><button data-k="throw" type="button" data-i="throw">Кинути</button></div>
   </div>
 </div>
 
 <main id="menu" class="panel">
-  <h1>Золоті катапульти</h1>
-  <p>Закидайте спільне золото на катапульти з правильною відповіддю. Решту мотузок переріжуть.</p>
-  <label>Твоє ім’я<input id="name" maxlength="14" autocomplete="nickname"></label>
-  <button id="create" class="main" type="button">Створити кімнату</button>
-  <form id="join"><label>Код кімнати<input id="code" maxlength="6" autocapitalize="characters" autocomplete="off" spellcheck="false"></label><button type="submit">Зайти</button></form>
-  <button id="solo" type="button">Грати самому</button>
-  <button data-settings type="button">Налаштування</button>
+  <h1 data-i="title">Золоті катапульти</h1>
+  <p data-i="tagline">Закидайте спільне золото на катапульти з правильною відповіддю. Решту мотузок переріжуть.</p>
+  <label><span data-i="yourName">Твоє ім’я</span><input id="name" maxlength="14" autocomplete="nickname"></label>
+  <button id="create" class="main" type="button" data-i="create">Створити кімнату</button>
+  <form id="join"><label><span data-i="code">Код кімнати</span><input id="code" maxlength="6" autocapitalize="characters" autocomplete="off" spellcheck="false"></label><button type="submit" data-i="join">Зайти</button></form>
+  <button id="solo" type="button" data-i="solo">Грати самому</button>
+  <button data-settings type="button" data-i="settings">Налаштування</button>
+  <label class="row"><span data-i="language">Мова</span><select data-lang><option value="uk">Українська</option><option value="en">English</option><option value="ru">Русский</option></select></label>
   <p id="status" role="status"></p>
 </main>
 
 <section id="lobby" class="panel side" hidden>
-  <h2>Кімната <span id="room"></span></h2>
-  <button id="copy" type="button">Скопіювати посилання</button>
+  <h2><span id="room-word" data-i="room">Кімната</span> <span id="room"></span></h2>
+  <button id="copy" type="button" data-i="copy">Скопіювати посилання</button>
   <p id="count"></p>
   <div id="host">
-    <label class="row">Режим<select id="mode"><option value="classic">Класичний</option><option value="ranked">Ймовірність</option><option value="traitor" disabled>Зрадник (в розробці)</option></select></label>
+    <label class="row"><span data-i="mode">Режим</span><select id="mode"><option value="classic" data-i="classic">Класичний</option><option value="ranked" data-i="ranked">Ймовірність</option><option value="traitor" disabled data-i="traitor">Зрадник (в розробці)</option></select></label>
     <p id="mode-info"></p>
-    <label class="row">Раундів<select id="rounds"><option>5</option><option selected>8</option><option>12</option><option>20</option></select></label>
-    <label class="row">Золота на старті<select id="gold"><option>20</option><option selected>30</option><option>40</option></select></label>
-    <label class="row">Час на відповідь<select id="seconds"><option value="30">30 с</option><option value="45">45 с</option><option value="60" selected>60 с</option><option value="90">90 с</option></select></label>
-    <label class="row">Раунд завершує<select id="button"><option value="all">усі натиснули</option><option value="any">натиснув будь-хто</option></select></label>
-    <label class="check"><input id="tester-on" type="checkbox"><span>Режим тестера<small>Панель на T: івенти, боти, час</small></span></label>
-    <details id="custom-box"><summary>Свої питання</summary>
-      <p>По одному в рядку, останнє число вказує правильну відповідь (1–4):<br><code>Питання | A | B | C | D | 2</code></p>
-      <textarea id="custom" rows="6" spellcheck="false" aria-label="Свої питання"></textarea>
+    <label class="row"><span data-i="rounds">Раундів</span><select id="rounds"><option>5</option><option selected>8</option><option>12</option><option>20</option></select></label>
+    <label class="row"><span data-i="startGold">Золота на старті</span><select id="gold"><option>20</option><option selected>30</option><option>40</option></select></label>
+    <label class="row"><span data-i="time">Час на відповідь</span><select id="seconds"><option value="30" data-i="sec" data-n="30">30 с</option><option value="45" data-i="sec" data-n="45">45 с</option><option value="60" selected data-i="sec" data-n="60">60 с</option><option value="90" data-i="sec" data-n="90">90 с</option></select></label>
+    <label class="row"><span data-i="endsBy">Раунд завершує</span><select id="button"><option value="all" data-i="endsAll">усі натиснули</option><option value="any" data-i="endsAny">натиснув будь-хто</option></select></label>
+    <label class="check"><input id="tester-on" type="checkbox"><span><span data-i="testerMode">Режим тестера</span><small data-i="testerInfo">Панель на T: івенти, боти, час</small></span></label>
+    <details id="custom-box"><summary data-i="own">Свої питання</summary>
+      <p><span data-i="ownInfo">По одному в рядку, останнє число вказує правильну відповідь (1–4):</span><br><code data-i="ownFormat">Питання | A | B | C | D | 2</code></p>
+      <textarea id="custom" rows="6" spellcheck="false" data-i-aria="own" aria-label="Свої питання"></textarea>
       <p id="custom-info"></p>
     </details>
-    <button id="start" class="main" type="button">Почати гру</button>
+    <button id="start" class="main" type="button" data-i="start">Почати гру</button>
   </div>
-  <p id="keys">WASD рух, миша огляд, E або ліва кнопка взяти, F або права кинути (тримай, щоб далі), R або коліщатко пінок, пробіл стрибок, V вид зі спини, O налаштування, Esc повертає курсор.</p>
-  <p id="wait">Чекаємо, поки хост почне гру. Можна побігати.</p>
+  <p id="keys" data-i="keys">WASD рух, миша огляд, E або ліва кнопка взяти, F або права кинути (тримай, щоб далі), R або коліщатко пінок, пробіл стрибок, V вид зі спини, O налаштування, Esc повертає курсор.</p>
+  <p id="wait" data-i="wait">Чекаємо, поки хост почне гру. Можна побігати.</p>
 </section>
 
 <section id="end" class="panel side" hidden>
-  <h2>Підсумок</h2>
+  <h2 data-i="summary">Підсумок</h2>
   <p class="score"><b id="saved">0</b><span id="of"></span></p>
-  <button id="again" class="main" type="button">Ще одна гра</button>
-  <p id="again-wait">Хост може запустити нову гру.</p>
+  <button id="again" class="main" type="button" data-i="again">Ще одна гра</button>
+  <p id="again-wait" data-i="againWait">Хост може запустити нову гру.</p>
 </section>
 
-<section id="about" class="panel" role="dialog" aria-label="Питання про тебе" hidden>
-  <p>Питання про тебе. Інші вгадуватимуть твою відповідь.</p>
-  <h2 id="about-q"></h2>
-  <div id="about-options"></div>
+<section id="choice" class="panel" role="dialog" aria-labelledby="choice-q" hidden>
+  <p id="choice-info"></p>
+  <h2 id="choice-q"></h2>
+  <div id="choice-options"></div>
 </section>
 
 <aside id="tester" hidden>
-  <button id="t-toggle" type="button">Тестер (T)</button>
+  <button id="t-toggle" type="button" data-i="tester">Тестер (T)</button>
   <div>
-    <p>Івент</p>
-    <button data-test="crush" type="button">Симпатія</button><button data-test="monkeys" type="button">Мавпи</button>
-    <button data-test="winter" type="button">Зима</button><button data-test="gulls" type="button">Чайки</button>
-    <button data-test="none" type="button">Без івенту</button><button data-test="about" type="button">Питання про гравця</button>
-    <p>Раунд</p>
-    <button data-test="cut" type="button">Різати мотузки</button><button data-test="next" type="button">Наступний раунд</button>
-    <button data-test="pause" id="t-pause" type="button">Зупинити час</button>
-    <p>Боти</p>
-    <button data-test="bot" type="button">Додати бота</button><button data-test="nobots" type="button">Прибрати ботів</button>
+    <p data-i="event">Івент</p>
+    <button data-test="crush" type="button" data-i="crush">Симпатія</button><button data-test="monkeys" type="button" data-i="monkeys">Мавпи</button>
+    <button data-test="winter" type="button" data-i="winter">Зима</button><button data-test="gulls" type="button" data-i="gulls">Чайки</button>
+    <button data-test="none" type="button" data-i="noEvent">Без івенту</button><button data-test="about" type="button" data-i="aboutPlayer">Питання про гравця</button>
+    <p data-i="roundWord">Раунд</p>
+    <button data-test="cut" type="button" data-i="cutRopes">Різати мотузки</button><button data-test="next" type="button" data-i="nextRound">Наступний раунд</button>
+    <button data-test="pause" id="t-pause" type="button" data-i="pause">Зупинити час</button>
+    <p data-i="bots">Боти</p>
+    <button data-test="bot" type="button" data-i="addBot">Додати бота</button><button data-test="nobots" type="button" data-i="noBots">Прибрати ботів</button>
     <p id="t-note" role="status"></p>
   </div>
 </aside>
 
-<section id="settings" class="panel" role="dialog" aria-label="Налаштування" hidden>
-  <h2>Налаштування</h2>
-  <label class="slide">Гучність звуків<output id="volume-out"></output><input id="volume" type="range" min="0" max="100" step="5"></label>
-  <label class="slide">Швидкість миші<output id="mouse-out"></output><input id="mouse" type="range" min="10" max="400" step="5"></label>
-  <label class="check"><input id="wild" type="checkbox"><span>Різний тон звуків<small>Кожен звук матиме випадкову висоту, від −90% до +90%</small></span></label>
-  <label class="row">Графіка<select id="quality"><option value="auto">Авто</option><option value="high">Висока</option><option value="low">Низька</option></select></label>
-  <button data-settings class="main" type="button">Готово</button>
+<section id="settings" class="panel" role="dialog" data-i-aria="settings" aria-label="Налаштування" hidden>
+  <h2 data-i="settings">Налаштування</h2>
+  <label class="row"><span data-i="language">Мова</span><select data-lang><option value="uk">Українська</option><option value="en">English</option><option value="ru">Русский</option></select></label>
+  <label class="slide"><span data-i="volume">Гучність звуків</span><output id="volume-out"></output><input id="volume" type="range" min="0" max="100" step="5"></label>
+  <label class="slide"><span data-i="mouse">Швидкість миші</span><output id="mouse-out"></output><input id="mouse" type="range" min="10" max="400" step="5"></label>
+  <label class="check"><input id="wild" type="checkbox"><span><span data-i="wild">Різний тон звуків</span><small data-i="wildInfo">Кожен звук матиме випадкову висоту, від −90% до +90%</small></span></label>
+  <label class="row"><span data-i="graphics">Графіка</span><select id="quality"><option value="auto" data-i="auto">Авто</option><option value="high" data-i="high">Висока</option><option value="low" data-i="low">Низька</option></select></label>
+  <button data-settings class="main" type="button" data-i="done">Готово</button>
 </section>
 
 <script type="module" src="/src/main.ts"></script>

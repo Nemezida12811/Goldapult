@@ -9,6 +9,7 @@ import * as THREE from 'three'
 import type {BoardView} from './board'
 import {Character, DOWN_HIT, DOWN_LEN, lying} from './character'
 import {Hands} from './hands'
+import {catName, guessLang, lang, localize, setLang, t, LANGS, type Lang} from './i18n'
 import {Input} from './input'
 import {clearMess, mess} from './mess'
 import {defaultQuestions, parseQuestions, rankedQuestions, type Question} from './questions'
@@ -27,6 +28,7 @@ const store = {
 
 await Promise.all(['700 20px Unbounded', '500 20px Rubik'].flatMap(f => [document.fonts.load(f, 'Аб'), document.fonts.load(f, 'Ab')])).catch(() => {})
 
+setLang(guessLang(store.get('lang'), navigator.languages ?? []))
 const stage = new Stage($<HTMLCanvasElement>('view'))
 const chars = new Map<string, Character>()
 let session: Session | null = null
@@ -67,8 +69,9 @@ const laid = (s: GameState) => s.counts.reduce((a, b) => a + b, 0)
 
 /** Автор питання: спершу вибирає відповідь, потім спостерігає. */
 const answering = () => state?.phase === 'about' && state.about?.id === session?.net.selfId
+const picking = () => state?.phase === 'pick' && state.pick?.id === session?.net.selfId
 const isAuthor = () => !!state?.author && state.author === session?.net.selfId && ['question', 'cut', 'result'].includes(state.phase)
-const frozen = () => answering() || isAuthor()
+const frozen = () => answering() || picking() || isAuthor()
 
 function pressButton() {
   if (atButton && !target && !frozen() && stun <= 0 && state?.phase === 'question') {
@@ -141,7 +144,7 @@ function updateRage(dt: number, time: number, now: number) {
   $('rage').hidden = !mine
   if (mine) {
     $('rage').classList.toggle('weak', left <= 0)
-    const text = [left > 0 ? `Імунітет ${Math.min(left, RAGE_TIME / 1000)} с` : '', mine.strong ? 'Пінок ×5 (R)' : ''].filter(Boolean).join(' · ')
+    const text = [left > 0 ? t('immunity', {n: Math.min(left, RAGE_TIME / 1000)}) : '', mine.strong ? t('kick5') : ''].filter(Boolean).join(' · ')
     if ($('rage-text').textContent !== text) $('rage-text').textContent = text
   }
 }
@@ -159,7 +162,7 @@ function onKick(k: Kick) {
     const c = chars.get(k.immune)
     sfx.shield()
     if (c) stage.sparks(c.position.clone().setY(c.position.y + 1))
-    if (k.by === mine) say('Він горить, пінки не діють', 1300)
+    if (k.by === mine) say(t('heBurns'), 1300)
   }
   if (!k.hit) return
   const id = k.hit
@@ -189,19 +192,13 @@ function onKick(k: Kick) {
   stun = DOWN_LEN
   charge = -1
   stage.shake = k.strong ? 1 : 0.5
-  if (k.rage) say('РЕЙДЖ! Імунітет і пінок ×5', 2600)
-  else if (k.slip) say(myPlayer()?.carry ? 'Банан! Золото розсипалось' : 'Банан!', 1300)
-  else say(myPlayer()?.carry ? 'Пінок! Золото розсипалось' : 'Пінок!', 1300)
+  if (k.rage) say(t('rage'), 2600)
+  else if (k.slip) say(myPlayer()?.carry ? t('bananaGold') : t('banana'), 1300)
+  else say(myPlayer()?.carry ? t('kickedGold') : t('kicked'), 1300)
 }
 
 // ---------- Івенти ----------
 
-const EVENT_INFO: Record<EventKind, [string, string]> = {
-  crush: ['Симпатія', 'Ти не можеш відвести погляд від своєї симпатії'],
-  monkeys: ['Мавпи', 'Обходь бананові шкурки, на них падають'],
-  winter: ['Зима', 'Слизько! Сніжки бери з кучугури, кидай на F'],
-  gulls: ['Чайки', 'Бережи голову'],
-}
 let ambience: Voice | null = null
 let shownEvent: EventKind | null = null
 
@@ -215,7 +212,7 @@ function setEvent(e: EventKind | null) {
   if (e !== 'crush') input.lockYaw = false
   if (e === 'monkeys') ambience = play('monkeys', HERE, true)
   if (e === 'gulls') ambience = play('gulls', HERE, true)
-  if (e) say(`${EVENT_INFO[e][0]}! ${EVENT_INFO[e][1]}`, 4200)
+  if (e) say(`${t(e)}! ${t(`${e}Info`)}`, 4200)
 }
 
 function onFx(f: Fx) {
@@ -317,7 +314,7 @@ function moveMe(dt: number) {
     me.yaw = input.yaw + Math.PI
     return
   }
-  if (answering()) input.x = input.y = 0
+  if (answering() || picking()) input.x = input.y = 0
   const sin = Math.sin(input.yaw)
   const cos = Math.cos(input.yaw)
   const vx = input.x * cos - input.y * sin
@@ -357,7 +354,7 @@ function moveMe(dt: number) {
       fallEnds = performance.now() + fallTime(rare) * 1000 // летимо рівно стільки, скільки звучить крик
       onFall(session!.net.selfId, rare)
       session!.sendFall(rare)
-      say(myPlayer()?.carry ? 'Ти впав, золото з рук пропало' : 'Ти впав', 2600)
+      say(myPlayer()?.carry ? t('fellGold') : t('fell'), 2600)
     }
     me.vy = Math.max(me.vy, -24)
     if (performance.now() >= fallEnds) respawn(4)
@@ -498,7 +495,7 @@ function onState(s: GameState) {
   const p = myPlayer()
   setEvent(s.phase === 'lobby' || s.phase === 'end' ? null : s.event)
   if (s.event === 'monkeys') stage.arena.sync(s.peels)
-  showAbout()
+  showChoice()
   if (p && before && prev && s.phase === 'question' && (p.carry > before.carry || laid(s) > laid(prev))) sfx.clink()
 
   if (prev?.phase !== s.phase || prev.round !== s.round) {
@@ -507,18 +504,22 @@ function onState(s: GameState) {
       stage.catapults.forEach(c => c.reset())
     }
     if (s.round === 1 && prev?.round !== 1) firstFall = true
+    if (s.phase === 'pick') {
+      sfx.round()
+      if (!picking() && !s.event) say(t('picking', {name: nameOf(s.pick?.id)}), 2600)
+    }
     if (s.phase === 'about') {
       sfx.round()
-      if (!answering()) say(`${nameOf(s.about?.id)} відповідає на питання про себе`, 3500)
+      if (!answering()) say(t('answeringNow', {name: nameOf(s.about?.id)}), 3500)
     }
     if (s.phase === 'question' && !s.event) {
-      if (prev?.phase !== 'about') sfx.round()
-      say(isAuthor() ? 'Дивись, чи добре тебе знають' : s.mode === 'ranked' && s.round === 1 ? 'Перше місце дає +10% золота, друге вціліє' : `Раунд ${s.round}`, s.round === 1 && s.mode === 'ranked' ? 3600 : 1800)
-    } else if (s.phase === 'question') sfx.round()
+      if (prev?.phase !== 'about' && prev?.phase !== 'pick') sfx.round()
+      say(isAuthor() ? t('watchThem') : s.mode === 'ranked' && s.round === 1 ? t('rankedHint') : s.cat ? `${catName(s.cat)} ${stars(s.level)}` : t('round', {n: s.round}), s.round === 1 && s.mode === 'ranked' ? 3600 : 1800)
+    } else if (s.phase === 'question' && s.cat) say(`${catName(s.cat)} ${stars(s.level)}`, 1800)
     if (s.phase === 'lobby' || s.phase === 'end') clearMess()
-    if (s.phase === 'cut') say('Ріжемо мотузки!', 1800)
+    if (s.phase === 'cut') say(t('cutting'), 1800)
     if (s.phase === 'result') {
-      say(s.gold ? `Врятовано злитків: ${s.gold}${s.bonus ? ` (бонус +${s.bonus})` : ''}` : 'Усе золото полетіло', 3600)
+      say(!s.gold ? t('allGone') : s.bonus ? t('savedBonus', {n: s.gold, b: s.bonus}) : t('saved', {n: s.gold}), 3600)
       if (s.gold) {
         sfx.win()
         chars.forEach(c => c.celebrate())
@@ -530,29 +531,39 @@ function onState(s: GameState) {
   renderPanels()
 }
 
-const nameOf = (id?: string | null) => state?.players.find(p => p.id === id)?.name ?? 'Гравець'
+const nameOf = (id?: string | null) => state?.players.find(p => p.id === id)?.name ?? t('player')
 
-/** Питання про себе бачить лише той, кому воно дісталося. */
-let aboutKey = ''
-function showAbout() {
+const stars = (n: number | null) => (n ? '★'.repeat(n) + '☆'.repeat(3 - n) : '')
+const pickOptions = () => [...state!.pick!.cats.map(catName), t('randomCat')]
+
+/** Панель вибору: відповідь про себе або категорія. Бачить лише той, чия черга. */
+let choiceKey = ''
+function showChoice() {
   const a = answering() ? state!.about! : null
-  const key = a ? `${state!.round}${a.q}` : ''
-  if (key === aboutKey) return
-  aboutKey = key
-  $('about').hidden = !a
-  if (!a) {
-    if (isAuthor()) input.lock()
+  const k = picking() ? state!.pick! : null
+  const key = a ? `${lang}${state!.round}${a.q}` : k ? `${lang}${state!.round}${k.cats}` : ''
+  if (key === choiceKey) return
+  choiceKey = key
+  $('choice').hidden = !key
+  if (!key) {
+    if (['question', 'cut'].includes(state!.phase)) input.lock()
     return
   }
   input.unlock()
-  $('about-q').textContent = a.q
-  $('about-options').replaceChildren(...a.options.map((o, i) => {
+  const own = a && localize(a.q, a.options, a.ref, true)
+  $('choice-info').textContent = a ? t('aboutInfo') : t('pickInfo', {s: stars(state!.level)})
+  $('choice-q').textContent = own ? own.q : t('pickTitle')
+  $('choice-options').replaceChildren(...(own ? own.options : pickOptions()).map((o, i) => {
     const b = el('button', o) as HTMLButtonElement
     b.type = 'button'
-    b.onclick = () => session?.act({t: 'answer', i})
+    b.onclick = () => session?.act({t: a ? 'answer' : 'pick', i})
     return b
   }))
 }
+addEventListener('keydown', e => {
+  const n = /^(?:Digit|Numpad)([1-4])$/.exec(e.code)
+  if (n && !$('choice').hidden && !e.repeat) $('choice-options').querySelectorAll('button')[+n[1] - 1]?.click()
+})
 
 function removeChar(id: string) {
   const c = chars.get(id)
@@ -583,8 +594,12 @@ function optionState(c: {isCut: boolean; won: boolean}, i: number) {
   return state?.second === i && elapsed > REVEAL - 1300 ? 'second' : 'idle'
 }
 
+/** Поточне питання мовою гравця. */
+const myQuestion = () => localize(state!.question, state!.options, state!.ref)
+
 function syncCatapults() {
   if (!state) return
+  const options = state.phase === 'pick' ? pickOptions() : myQuestion().options
   const cut = cutIndexes()
   const elapsed = state.phase === 'cut' ? CUT_TOTAL - (endsAt - performance.now()) : Infinity
   const show = state.correct !== null && elapsed > REVEAL
@@ -596,7 +611,7 @@ function syncCatapults() {
   stage.catapults.forEach((c, i) => {
     if (cut.has(i)) c.cut()
     const count = state!.counts[i]
-    c.setSign(state!.options[i] ?? '', c.isCut ? 0 : count, optionState(c, i))
+    c.setSign(options[i] ?? '', c.isCut ? 0 : count, optionState(c, i))
   })
   if (state.phase === 'cut' && elapsed > 600) {
     const beat = Math.floor(elapsed / 420)
@@ -610,20 +625,22 @@ const secondsLeft = () => Math.max(0, Math.ceil((endsAt - performance.now()) / 1
 
 function boardView(): BoardView {
   const blank = {options: [], states: [], timer: '', urgent: false}
-  if (!session) return {...blank, title: 'Вікторина на золото', text: 'Золоті катапульти'}
-  if (!state || state.phase === 'lobby') return {...blank, title: 'Кімната', text: 'Гра ось-ось почнеться'}
+  if (!session) return {...blank, title: t('quiz'), text: t('title')}
+  if (!state || state.phase === 'lobby') return {...blank, title: t('room'), text: t('soon')}
   if (state.phase === 'end') {
-    return {...blank, title: 'Кінець гри', text: state.gold ? `У команди ${state.gold}, на старті було ${state.start}` : 'Золота не лишилося'}
+    return {...blank, title: t('gameOver'), text: state.gold ? t('teamHas', {n: state.gold, m: state.start}) : t('noneLeft')}
   }
-  const t = secondsLeft()
-  const title = `Раунд ${state.round} з ${state.rounds}${state.event ? ` · ${EVENT_INFO[state.event][0]}` : ''}${state.paused ? ' · пауза' : ''}`
-  if (state.phase === 'about') return {...blank, title, timer: `${t}`, text: `${nameOf(state.about?.id)} обирає відповідь про себе`}
+  const left = secondsLeft()
+  const title = [t('roundOf', {n: state.round, m: state.rounds}), state.cat && catName(state.cat), stars(state.level), state.event && t(state.event), state.paused && t('paused')].filter(Boolean).join(' · ')
+  if (state.phase === 'about') return {...blank, title, timer: `${left}`, text: t('choosing', {name: nameOf(state.about?.id)})}
+  if (state.phase === 'pick') return {title, timer: `${left}`, urgent: left <= 5, text: t('picking', {name: nameOf(state.pick?.id)}), options: pickOptions(), states: ['idle', 'idle', 'idle', 'idle']}
+  const {q, options} = myQuestion()
   return {
     title,
-    timer: state.phase === 'question' ? `${t}` : '',
-    urgent: t <= 10,
-    text: state.question,
-    options: state.options,
+    timer: state.phase === 'question' ? `${left}` : '',
+    urgent: left <= 10,
+    text: q,
+    options,
     states: stage.catapults.map(optionState),
   }
 }
@@ -642,8 +659,8 @@ function updateHud(now: number) {
   if (!state || !session) return
   const p = myPlayer()
   const playing = state.phase === 'question'
-  const t = secondsLeft()
-  if (playing && t <= 10 && state.gold > laid(state) && now > sayUntil) say('Закидайте золото на катапульти, решта згорить', 2200)
+  const left = secondsLeft()
+  if (playing && left <= 10 && state.gold > laid(state) && now > sayUntil) say(t('hurry'), 2200)
 
   // Питання дублюється вгорі, коли табло не видно
   stage.board.getWorldPosition(screenPos).project(stage.camera)
@@ -651,29 +668,29 @@ function updateHud(now: number) {
   $('question').classList.toggle('off', visible || !['question', 'cut'].includes(state.phase))
 
   const prompt: [string, string][] = []
-  if (p && !frozen() && atPile) prompt.push(['E', 'Взяти сніжку'])
-  if (p && !frozen() && snow) prompt.push(['F', `Кинути сніжку (${snow})`])
+  if (p && !frozen() && atPile) prompt.push(['E', t('takeSnow')])
+  if (p && !frozen() && snow) prompt.push(['F', t('throwSnow', {n: snow})])
   if (playing && p && !frozen()) {
-    if (target) prompt.push(['E', 'Взяти'])
-    else if (atButton) prompt.push(['E', p.ready ? 'Скасувати' : 'Завершити раунд'])
-    if (p.carry) prompt.push(['F', 'Кинути, тримай для сили'])
+    if (target) prompt.push(['E', t('take')])
+    else if (atButton) prompt.push(['E', p.ready ? t('cancel') : t('endRound')])
+    if (p.carry) prompt.push(['F', t('throwHold')])
   }
 
-  if (isAuthor()) prompt.push(['', 'Питання про тебе. Спостерігай згори'])
+  if (isAuthor()) prompt.push(['', t('spectate')])
   const crush = state.event === 'crush' && !frozen() ? state.crush[session.net.selfId] : undefined
-  const key = JSON.stringify([prompt, state.event, crush, state.author, state.paused, state.question, playing && t, state.gold, state.counts, state.players])
+  const key = JSON.stringify([prompt, state.event, crush, state.author, state.paused, state.question, playing && left, lang, state.gold, state.counts, state.players])
   if (key === hudKey) return
   hudKey = key
-  $('question').textContent = `${state.question}${playing ? ` · ${t} с` : ''}`
+  $('question').textContent = `${myQuestion().q}${playing ? ` · ${t('sec', {n: left})}` : ''}`
   $('event').hidden = !state.event || state.phase === 'end'
-  if (state.event) $('event').replaceChildren(el('b', EVENT_INFO[state.event][0]), el('span', crush ? `Твоя симпатія: ${nameOf(crush)}` : EVENT_INFO[state.event][1]))
+  if (state.event) $('event').replaceChildren(el('b', t(state.event)), el('span', crush ? t('yourCrush', {name: nameOf(crush)}) : t(`${state.event}Info`)))
   $('g-total').textContent = `${state.gold}`
   $('g-carry').textContent = `${p?.carry ?? 0}`
   $('g-bets').textContent = `${laid(state)}`
   $('prompt').replaceChildren(...prompt.flatMap(([k, text]) => (k && !document.body.classList.contains('touch') ? [el('kbd', k), text] : [text])))
   $('players').replaceChildren(...state.players.map(x => {
     const li = el('li')
-    li.append(dot(x), el('span', x.name), el('em', x.id === state!.author ? 'автор' : x.ready ? 'готово' : ''), el('b', x.carry ? `${x.carry}` : ''))
+    li.append(dot(x), el('span', x.name), el('em', x.id === state!.author ? t('author') : x.ready ? t('ready') : ''), el('b', x.carry ? `${x.carry}` : ''))
     return li
   }))
 }
@@ -695,16 +712,16 @@ function renderPanels() {
   $('lobby').hidden = state.phase !== 'lobby'
   $('host').hidden = !host
   $('wait').hidden = host
-  $('count').textContent = `Гравців: ${state.players.length} з ${MAX_PLAYERS}`
+  $('count').textContent = t('count', {n: state.players.length, m: MAX_PLAYERS})
   $('tester').hidden = !host || !state.tester || state.phase === 'lobby' || state.phase === 'end'
-  $('t-pause').textContent = state.paused ? 'Продовжити час' : 'Зупинити час'
+  $('t-pause').textContent = t(state.paused ? 'resume' : 'pause')
   $('purse').hidden = state.phase === 'lobby' || state.phase === 'end'
   $('end').hidden = state.phase !== 'end'
   $('again').hidden = !host
   $('again-wait').hidden = host
   if (state.phase === 'end') {
     $('saved').textContent = `${state.gold}`
-    $('of').textContent = `злитків у команди. На старті було ${state.start}, зіграно раундів: ${state.round}`
+    $('of').textContent = t('endStats', {m: state.start, r: state.round})
   }
 }
 
@@ -717,10 +734,10 @@ let joinTimer = 0
 async function enter(mode: 'host' | 'guest' | 'solo', code = '') {
   if (session) return
   unlockAudio()
-  const name = $<HTMLInputElement>('name').value.trim() || 'Гравець'
+  const name = $<HTMLInputElement>('name').value.trim() || t('player')
   store.set('name', name)
   lockMenu(true)
-  status(mode === 'guest' ? 'Шукаємо кімнату…' : mode === 'host' ? 'Створюємо кімнату…' : '')
+  status(mode === 'guest' ? t('searching') : mode === 'host' ? t('creating') : '')
   try {
     let entered = false
     const show = () => {
@@ -730,7 +747,10 @@ async function enter(mode: 'host' | 'guest' | 'solo', code = '') {
       $('hud').hidden = false
       $('room').textContent = code
       $('copy').hidden = mode === 'solo'
-      if (mode === 'solo') $('lobby').querySelector('h2')!.textContent = 'Гра наодинці'
+      if (mode === 'solo') {
+        $('room-word').dataset.i = 'soloTitle'
+        $('room-word').textContent = t('soloTitle')
+      }
     }
     session = await Session.open(mode, code, name, {
       state: s => {
@@ -753,8 +773,8 @@ async function enter(mode: 'host' | 'guest' | 'solo', code = '') {
       fx: onFx,
       snow: (from, b) => stage.arena.addBall(from, b),
       gone: removeChar,
-      hostLost: () => say('Хост від’єднався. Чекаємо, чи повернеться', 60000),
-      full: () => leave('Кімната заповнена: максимум 8 гравців.'),
+      hostLost: () => say(t('hostLost'), 60000),
+      full: () => leave(t('full')),
       error: text => (entered ? say(text, 5000) : status(text, true)),
     })
     if (mode === 'solo') show()
@@ -763,7 +783,7 @@ async function enter(mode: 'host' | 'guest' | 'solo', code = '') {
       if (mode === 'host') sessionStorage.setItem('zk-host', code) // після F5 лишаємось хостом
     } catch { /* не критично */ }
     if (mode === 'guest') joinTimer = window.setTimeout(() => {
-      status('Кімнату досі не знайдено. Перевір код і що хост не закрив вкладку. Продовжуємо шукати…', true)
+      status(t('notFound'), true)
       lockMenu(false)
       session?.close()
       session = null
@@ -774,7 +794,7 @@ async function enter(mode: 'host' | 'guest' | 'solo', code = '') {
     console.error(e)
     session = null
     lockMenu(false)
-    status(mode === 'solo' ? 'Не вдалося запустити фізику. Відкрий гру у звичайній вкладці браузера.' : 'Не вдалося підключитися. Перевір інтернет і спробуй ще раз.', true)
+    status(mode === 'solo' ? t('noPhysics') : t('noConnect'), true)
   }
 }
 
@@ -791,7 +811,7 @@ function leave(message = '') {
     stage.gold.clear()
     setEvent(null)
     clearMess()
-    $('about').hidden = true
+    $('choice').hidden = true
     $('hud').hidden = $('lobby').hidden = $('end').hidden = true
     $('menu').hidden = false
   } else {
@@ -808,18 +828,18 @@ $('join').onsubmit = e => {
   e.preventDefault()
   const code = $<HTMLInputElement>('code').value.trim().toUpperCase()
   if (code) void enter('guest', code)
-  else status('Введи код кімнати.', true)
+  else status(t('enterCode'), true)
 }
 $('leave').onclick = () => leave()
 $('copy').onclick = async () => {
   const link = location.href
   try {
     await navigator.clipboard.writeText(link)
-    $('copy').textContent = 'Скопійовано'
+    $('copy').textContent = t('copied')
   } catch {
-    prompt('Скопіюй посилання:', link)
+    prompt(t('copyPrompt'), link)
   }
-  setTimeout(() => ($('copy').textContent = 'Скопіювати посилання'), 1800)
+  setTimeout(() => ($('copy').textContent = t('copy')), 1800)
 }
 
 const custom = $<HTMLTextAreaElement>('custom')
@@ -829,8 +849,8 @@ function readCustom(): Question[] {
   store.set('questions', custom.value)
   $('custom-info').classList.toggle('bad', badLines.length > 0)
   $('custom-info').textContent = badLines.length
-    ? `Не вдалося прочитати рядки: ${badLines.join(', ')}`
-    : questions.length ? `Своїх питань: ${questions.length}. Гратимемо лише з ними.` : `Зараз у грі ${defaultQuestions.length} вбудованих питань.`
+    ? t('badLines', {x: badLines.join(', ')})
+    : questions.length ? t('ownCount', {n: questions.length}) : t('builtIn', {n: defaultQuestions.length})
   return questions
 }
 custom.oninput = readCustom
@@ -849,13 +869,9 @@ $('start').onclick = () => {
     button: $<HTMLSelectElement>('button').value as 'all' | 'any',
   })
 }
-const MODES: Record<Mode, string> = {
-  classic: 'Одна правильна відповідь. Кожен 3-й раунд — івент, кожен 4-й — питання про когось із гравців.',
-  ranked: 'Перше місце дає +10% вкинутого золота (щонайменше +1), друге вціліє, решта катапульт стріляє.',
-}
 const modeSelect = $<HTMLSelectElement>('mode')
 modeSelect.onchange = () => {
-  $('mode-info').textContent = MODES[modeSelect.value as Mode]
+  $('mode-info').textContent = t(`${modeSelect.value as Mode}Info`)
   $('custom-box').hidden = modeSelect.value === 'ranked'
 }
 modeSelect.onchange(new Event('change'))
@@ -863,8 +879,8 @@ modeSelect.onchange(new Event('change'))
 // ---------- Панель тестера ----------
 
 document.querySelectorAll<HTMLElement>('[data-test]').forEach(b => (b.onclick = () => {
-  const why = session?.test(b.dataset.test!)
-  $('t-note').textContent = why ?? ''
+  const why = session?.test(b.dataset.test!, t('bot'))
+  $('t-note').textContent = why ? t(why) : ''
 }))
 function toggleTester() {
   if ($('tester').hidden) return
@@ -875,6 +891,27 @@ function toggleTester() {
 $('t-toggle').onclick = toggleTester
 
 $('again').onclick = () => session?.toLobby()
+
+const linked = location.hash.slice(1).toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6)
+
+// ---------- Мова ----------
+
+function changeLang(l: Lang) {
+  setLang(l)
+  document.querySelectorAll<HTMLSelectElement>('[data-lang]').forEach(x => (x.value = l))
+  modeSelect.dispatchEvent(new Event('change'))
+  readCustom()
+  hudKey = ''
+  if (!session) status(linked ? t('invited') : '')
+  $('t-note').textContent = ''
+  renderPanels()
+  showChoice()
+}
+document.querySelectorAll<HTMLSelectElement>('[data-lang]').forEach(x => (x.onchange = () => {
+  if (!LANGS.includes(x.value as Lang)) return
+  store.set('lang', x.value)
+  changeLang(x.value as Lang)
+}))
 
 // ---------- Налаштування ----------
 
@@ -922,13 +959,13 @@ quality.onchange = () => { store.set('quality', quality.value); stage.setQuality
 stage.setQuality(quality.value as Quality)
 
 $<HTMLInputElement>('name').value = store.get('name') ?? ''
-const linked = location.hash.slice(1).toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6)
+changeLang(lang)
 if (linked) {
   $<HTMLInputElement>('code').value = linked
   let wasHost = false
   try { wasHost = sessionStorage.getItem('zk-host') === linked } catch { /* не критично */ }
   if (wasHost) void enter('host', linked)
-  else status('Тебе запросили в кімнату. Введи ім’я й натисни «Зайти».')
+  else status(t('invited'))
 }
 
 // ---------- Головний цикл ----------
