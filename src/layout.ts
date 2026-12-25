@@ -39,3 +39,26 @@ export function toLocal(i: number, p: P3): P3 {
 
 /** Швидкість кидка залежно від сили 0..1. Та сама формула малює підказку траєкторії. */
 export const throwSpeed = (k: number) => 3.2 + 9.3 * Math.min(1, Math.max(0, k))
+
+// ---------- Івенти ----------
+
+/** Хмарка, з якої автор питання спостерігає за раундом. */
+export const PERCH: P3 = {x: 0, y: 9.5, z: 12}
+export const PALMS: P3[] = [{x: 0, y: 0, z: -13.6}, {x: 11.6, y: 0, z: 7.4}, {x: -11.6, y: 0, z: 7.4}]
+export const PALM_H = 4.6
+export const SNOW_PILE: P3 = {x: -7.2, y: 0, z: 3.4}
+export const PEEL_FLIGHT = 950 // мс, скільки летить шкурка
+/** Запасні місця для великої купи золота: перше — піддон. */
+export const PILES: P3[] = [{...VAULT, y: 0.36}, {x: -3, y: 0.01, z: 6.5}, {x: 3, y: 0.01, z: 6.5}, {x: 6, y: 0.01, z: 6.5}]
+export const PILE_SIZE = 42
+
+/** Чи вільна підлога в цій точці: без катапульт, піддона, кнопки й самого краю. */
+export function freeFloor(x: number, z: number) {
+  if (Math.hypot(x, z) > 14.3) return false
+  if (Math.hypot(x - VAULT.x, z - VAULT.z) < 1.9 || Math.hypot(x - BUTTON.x, z - BUTTON.z) < 1.4) return false
+  if (PALMS.some(p => Math.hypot(x - p.x, z - p.z) < 1)) return false
+  return !CATAPULT_ANGLES.some((_, i) => {
+    const l = toLocal(i, {x, y: 0, z})
+    return Math.abs(l.x) < 1.9 && l.z > -3.6 && l.z < 5
+  })
+}

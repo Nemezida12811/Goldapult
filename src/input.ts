@@ -7,6 +7,7 @@ export class Input {
   look = 0.1 // нахил погляду від першого лиця, вгору додатний
   first = true
   locked = false
+  lockYaw = false // івент «Симпатія» сам повертає погляд
   speed = 1 // множник швидкості миші з налаштувань
   private canLock = matchMedia('(pointer:fine)').matches
   use = false
@@ -99,7 +100,7 @@ export class Input {
   private turn(dx: number, dy: number) {
     dx *= this.speed
     dy *= this.speed
-    this.yaw -= dx
+    if (!this.lockYaw) this.yaw -= dx
     this.look = Math.min(1.35, Math.max(-1.35, this.look - dy))
   }
   /** Захопити мишу. Де браузер це забороняє (наприклад, у вбудованому перегляді), лишається перетягування. */

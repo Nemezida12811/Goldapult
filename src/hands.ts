@@ -59,18 +59,24 @@ export class Hands extends THREE.Group {
     this.gold.castShadow = false
     this.gold.scale.setScalar(0.28)
     this.hold.add(this.gold)
+    this.ball.visible = false
+    this.ball.position.set(0, 0.075, -0.05)
+    this.arms[1].add(this.ball)
     this.add(this.hold)
   }
 
   /** Замах: що довше тримаєш кидок, то далі руки відведені назад. */
   charge = 0
   down = 0
+  snow = 0
+  private ball = new THREE.Mesh(new THREE.SphereGeometry(0.085, 18, 14), new THREE.MeshStandardMaterial({color: '#f4f9ff', roughness: 0.9}))
 
   kick() {
     this.kickT = KICK_LEN
   }
 
   update(dt: number, speed: number, carry: number) {
+    this.ball.visible = this.snow > 0
     if (carry !== this.n) { this.grab = 1; this.n = carry }
     this.gold.setCount(carry)
     this.kickT = Math.max(0, this.kickT - dt)

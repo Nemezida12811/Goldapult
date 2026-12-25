@@ -1,16 +1,16 @@
 import {describe, expect, it} from 'vitest'
 import {PLATE, VAULT, toLocal, toWorld} from './layout'
 import {CARRY_MAX, GoldSim} from './physics'
-import {defaultQuestions, parseQuestions, shuffleOptions} from './questions'
-import {CUT_TOTAL, Game, RESULT_TIME, type Kick} from './rules'
+import {aboutQuestions, defaultQuestions, parseQuestions, rankedQuestions, shuffleOptions} from './questions'
+import {CUT_TOTAL, Game, RESULT_TIME, type Fx, type Kick, type Mode} from './rules'
 import {shiftPitch} from './sfx'
 
-async function setup(names = ['a', 'b'], button: 'all' | 'any' = 'all', gold = 30) {
+async function setup(names = ['a', 'b'], button: 'all' | 'any' = 'all', gold = 30, mode: Mode = 'classic', rounds = 3) {
   let t = 0
   const sim = await GoldSim.create()
   const g = new Game(sim, () => t)
   names.forEach(n => { g.join(n, n); sim.setPlayer(n, {x: 0, y: 0, z: 9}) })
-  g.start(defaultQuestions, {rounds: 3, seconds: 60, gold, button})
+  g.start(mode === 'ranked' ? rankedQuestions : defaultQuestions, {mode, tester: true, rounds, seconds: 60, gold, button})
   const pass = (ms: number) => {
     for (let i = 0; i < ms; i += 50) { t += 50; sim.step(0.05); g.tick() }
   }
@@ -215,5 +215,136 @@ describe('питання', () => {
     const r = parseQuestions('2+2? | 3 | 4 | 5 | 6 | 2\nпогано | 1\n')
     expect(r.questions).toEqual([{q: '2+2?', options: ['3', '4', '5', '6'], correct: 1}])
     expect(r.badLines).toEqual([2])
+  })
+})
+
+describe('режим «Ймовірність»', () => {
+  it('перше місце дає +10% (мінімум один), друге лишається, решта летить', async () => {
+    for (const [n, bonus] of [[4, 1], [1, 1]]) {
+      const {g, sim, pass, lay} = await setup(['a', 'b'], 'all', 30, 'ranked')
+      for (let c = 0; c < 4; c++) lay(c, n)
+      g.test('cut')
+      const {correct, second, order} = g.snapshot()
+      expect(order).toHaveLength(2)
+      expect(order).not.toContain(correct)
+      expect(order).not.toContain(second)
+      pass(CUT_TOTAL)
+      expect(g.phase).toBe('result')
+      expect(g.snapshot().bonus).toBe(bonus)
+      expect(sim.total()).toBe(n * 2 + bonus)
+    }
+  })
+  it('без золота на першому місці бонусу нема', async () => {
+    const {g, sim, pass, lay} = await setup(['a'], 'all', 30, 'ranked')
+    g.test('pause')
+    lay(g['current']!.second!, 3)
+    g.test('cut')
+    pass(CUT_TOTAL)
+    expect(sim.total()).toBe(3)
+    expect(g.snapshot().bonus).toBe(0)
+  })
+  it('велика купа вміщується й не розсипається', async () => {
+    const {sim, pass} = await setup(['a'], 'all', 150)
+    pass(3000)
+    expect(sim.total()).toBe(150)
+    for (const o of sim['ingots'].values()) expect(o.body.translation().y).toBeLessThan(2.4)
+  })
+})
+
+describe('класичний режим', () => {
+  it('кожен третій раунд — івент, кожен четвертий — питання про гравця', async () => {
+    const {g} = await setup(['a', 'b', 'c'], 'all', 30, 'classic', 13)
+    const plan: string[] = []
+    for (let i = 1; i <= 12; i++) {
+      plan.push(`${g.event ? 'E' : ''}${g.phase === 'about' ? 'A' : ''}`)
+      g.test('next')
+    }
+    expect(plan).toEqual(['', '', 'E', 'A', '', 'E', '', 'A', 'E', '', '', 'EA'])
+  })
+  it('автор відповідає потай, решта вгадує без нього', async () => {
+    const {g} = await setup(['a', 'b', 'c'])
+    expect(g.test('about')).toBeNull()
+    const s = g.snapshot()
+    expect(s.phase).toBe('about')
+    const who = s.about!.id
+    const [x, y] = ['a', 'b', 'c'].filter(i => i !== who)
+    g.action(x, {t: 'answer', i: 1}) // чужа відповідь не рахується
+    expect(g.phase).toBe('about')
+    g.action(who, {t: 'answer', i: 2})
+    const q = g.snapshot()
+    expect(q).toMatchObject({phase: 'question', author: who, correct: null, about: null})
+    expect(q.question).toContain(who)
+    expect(g['current']!.correct).toBe(2)
+    g.action(who, {t: 'press'})
+    g.action(x, {t: 'press'})
+    expect(g.phase).toBe('question')
+    g.action(y, {t: 'press'})
+    expect(g.phase).toBe('cut')
+  })
+  it('якщо автор вийшов, буде звичайне питання', async () => {
+    const {g} = await setup(['a', 'b', 'c'])
+    g.test('about')
+    g.leave(g.snapshot().about!.id)
+    expect(g.snapshot()).toMatchObject({phase: 'question', author: null})
+  })
+})
+
+describe('івенти', () => {
+  it('симпатії утворюють коло: кожен любить одного, і кожного люблять', async () => {
+    for (const names of [['a', 'b'], ['a', 'b', 'c', 'd', 'e']]) {
+      const {g} = await setup(names)
+      g.test('crush')
+      const c = g.snapshot().crush
+      expect(Object.keys(c).sort()).toEqual(names)
+      expect(Object.values(c).sort()).toEqual(names)
+      for (const [k, v] of Object.entries(c)) expect(k).not.toBe(v)
+    }
+    const solo = await setup(['a'])
+    expect(solo.g.test('crush')).toContain('бота')
+  })
+  it('мавпи кидають шкурки, на яких падають і гублять золото', async () => {
+    const {g, sim, pass} = await setup()
+    const fx: Fx[] = []
+    const downs: Kick[] = []
+    g.onFx = f => fx.push(f)
+    g.onKick = k => downs.push(k)
+    g.test('monkeys')
+    pass(6000)
+    const f = fx[0]
+    if (f.t !== 'peel') throw new Error('очікували шкурку')
+    sim.setPlayer('a', {x: 2, y: 0, z: 6.5})
+    ;[...sim['ingots'].keys()].slice(-3).forEach(id => g.action('a', {t: 'grab', id}))
+    expect(sim.carried('a')).toBe(3)
+    g.action('a', {t: 'slip', id: f.id, x: 1, z: 0})
+    g.action('b', {t: 'slip', id: f.id, x: 1, z: 0}) // шкурки вже нема
+    expect(downs.map(k => [k.hit, k.slip, k.times])).toEqual([['a', true, 1]])
+    expect(sim.carried('a')).toBe(0)
+  })
+  it('чайки мітять когось кожні 5 секунд', async () => {
+    const {g, pass} = await setup()
+    const fx: Fx[] = []
+    g.onFx = f => fx.push(f)
+    g.test('gulls')
+    pass(21_000)
+    expect(fx.filter(f => f.t === 'poop')).toHaveLength(5)
+  })
+  it('на льоду злиток ковзає далі', async () => {
+    const run = async (event: string) => {
+      const {g, sim, pass} = await setup()
+      g.test(event)
+      const o = [...sim['ingots'].values()].at(-1)!
+      sim['place'](o, {x: 2, y: 0.13, z: 11}, 0)
+      sim.setPlayer('a', {x: 3.2, y: 0, z: 11})
+      g.action('a', {t: 'kick', d: {x: -1, y: 0, z: 0}})
+      pass(900)
+      return 2 - o.body.translation().x
+    }
+    expect(await run('winter')).toBeGreaterThan((await run('none')) + 0.8)
+  })
+  it('питання про гравців мають місце для імені', () => {
+    for (const q of aboutQuestions) {
+      expect(q.other).toContain('{name}')
+      expect(new Set(q.options).size).toBe(4)
+    }
   })
 })

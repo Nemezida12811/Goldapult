@@ -2,12 +2,15 @@ import ayUrl from './sounds/ay.mp3'
 import downUrl from './sounds/down.mp3'
 import rareUrl from './sounds/fall-rare.mp3'
 import fallUrl from './sounds/fall.mp3'
+import gullsUrl from './sounds/gulls.mp3'
 import kickUrl from './sounds/kick.mp3'
+import monkeysUrl from './sounds/monkeys.mp3'
 import rageUrl from './sounds/rage.mp3'
 
 /** Записи з src/sounds та їхня гучність. Решта звуків синтезується. */
 const files = {
   kick: [kickUrl, 0.95], fall: [fallUrl, 0.6], rare: [rareUrl, 1.5], ay: [ayUrl, 0.6], down: [downUrl, 0.6], rage: [rageUrl, 2.4],
+  gulls: [gullsUrl, 0.45], monkeys: [monkeysUrl, 0.7],
 } as const
 export type Clip = keyof typeof files
 const clips: Partial<Record<Clip, AudioBuffer>> = {}
@@ -99,10 +102,10 @@ function start(buffer: AudioBuffer, at: Place, vol: number, loop = false): Voice
     },
   }
 }
-export function play(name: Clip, at: Place): Voice {
+export function play(name: Clip, at: Place, loop = false): Voice {
   const b = clips[name]
   if (!ctx || !b) return silent
-  return start(pitched(b, newPitch()), at, files[name][1])
+  return start(pitched(b, newPitch()), at, files[name][1], loop)
 }
 /** Довжини на випадок, якщо запис іще не завантажився. */
 const LENGTH = {fall: 2.43, rare: 1.88}
@@ -183,6 +186,9 @@ const synth = {
   win: (k: number) => [523, 659, 784, 1047, 1319].forEach((f, i) => tone(f * k, 0.45, 'triangle', 0.15, f * k, i * 0.09)),
   lose: (k: number) => [392, 330, 262].forEach((f, i) => tone(f * k, 0.4, 'sawtooth', 0.06, f * k * 0.94, i * 0.2)),
   tick: (k: number) => tone(880 * k, 0.06, 'square', 0.05),
+  slip: (k: number) => tone(420 * k, 0.32, 'sine', 0.2, 1500 * k),
+  snow: (k: number) => { hiss(0.16, 2600 * k, 900 * k, 0.4); tone(170 * k, 0.1, 'sine', 0.2, 70 * k) },
+  splat: (k: number) => { hiss(0.2, 1100 * k, 300 * k, 0.5); tone(240 * k, 0.14, 'sine', 0.25, 80 * k) },
   shield: (k: number) => { tone(300 * k, 0.25, 'sawtooth', 0.08, 900 * k); hiss(0.2, 900 * k, 2600 * k, 0.25) },
 }
 export const sfx = Object.fromEntries(Object.entries(synth).map(([n, f]) => [n, () => f(newPitch())])) as Record<keyof typeof synth, () => void>

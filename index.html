@@ -14,6 +14,8 @@
 <div id="hud" hidden>
   <div id="question"></div>
   <ol id="players"></ol>
+  <div id="mess"></div>
+  <div id="event" hidden></div>
   <div id="rage" hidden><b id="rage-text"></b></div>
   <div id="dot" hidden></div>
   <div id="power" hidden><i></i></div>
@@ -49,11 +51,14 @@
   <button id="copy" type="button">Скопіювати посилання</button>
   <p id="count"></p>
   <div id="host">
+    <label class="row">Режим<select id="mode"><option value="classic">Класичний</option><option value="ranked">Ймовірність</option><option value="traitor" disabled>Зрадник (в розробці)</option></select></label>
+    <p id="mode-info"></p>
     <label class="row">Раундів<select id="rounds"><option>5</option><option selected>8</option><option>12</option><option>20</option></select></label>
     <label class="row">Золота на старті<select id="gold"><option>20</option><option selected>30</option><option>40</option></select></label>
     <label class="row">Час на відповідь<select id="seconds"><option value="30">30 с</option><option value="45">45 с</option><option value="60" selected>60 с</option><option value="90">90 с</option></select></label>
     <label class="row">Раунд завершує<select id="button"><option value="all">усі натиснули</option><option value="any">натиснув будь-хто</option></select></label>
-    <details><summary>Свої питання</summary>
+    <label class="check"><input id="tester-on" type="checkbox"><span>Режим тестера<small>Панель на T: івенти, боти, час</small></span></label>
+    <details id="custom-box"><summary>Свої питання</summary>
       <p>По одному в рядку, останнє число вказує правильну відповідь (1–4):<br><code>Питання | A | B | C | D | 2</code></p>
       <textarea id="custom" rows="6" spellcheck="false" aria-label="Свої питання"></textarea>
       <p id="custom-info"></p>
@@ -70,6 +75,28 @@
   <button id="again" class="main" type="button">Ще одна гра</button>
   <p id="again-wait">Хост може запустити нову гру.</p>
 </section>
+
+<section id="about" class="panel" role="dialog" aria-label="Питання про тебе" hidden>
+  <p>Питання про тебе. Інші вгадуватимуть твою відповідь.</p>
+  <h2 id="about-q"></h2>
+  <div id="about-options"></div>
+</section>
+
+<aside id="tester" hidden>
+  <button id="t-toggle" type="button">Тестер (T)</button>
+  <div>
+    <p>Івент</p>
+    <button data-test="crush" type="button">Симпатія</button><button data-test="monkeys" type="button">Мавпи</button>
+    <button data-test="winter" type="button">Зима</button><button data-test="gulls" type="button">Чайки</button>
+    <button data-test="none" type="button">Без івенту</button><button data-test="about" type="button">Питання про гравця</button>
+    <p>Раунд</p>
+    <button data-test="cut" type="button">Різати мотузки</button><button data-test="next" type="button">Наступний раунд</button>
+    <button data-test="pause" id="t-pause" type="button">Зупинити час</button>
+    <p>Боти</p>
+    <button data-test="bot" type="button">Додати бота</button><button data-test="nobots" type="button">Прибрати ботів</button>
+    <p id="t-note" role="status"></p>
+  </div>
+</aside>
 
 <section id="settings" class="panel" role="dialog" aria-label="Налаштування" hidden>
   <h2>Налаштування</h2>

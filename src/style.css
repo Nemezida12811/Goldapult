@@ -39,6 +39,22 @@ code{color:var(--ink);font-size:.8rem}
 .check input{width:22px;height:22px;margin:1px 0 0;accent-color:var(--gold)}
 .check small{display:block;color:var(--dim);font-size:.82rem}
 #settings{left:50%;transform:translate(-50%,-50%);z-index:5;background:#1e1030}
+#mode-info{font-size:.82rem}
+#about{left:50%;transform:translate(-50%,-50%);width:min(520px,calc(100vw - 28px));z-index:4;background:#1e1030}
+#about-options{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+#about-options button{min-height:62px;font-size:1.05rem}
+#mess{position:absolute;inset:0}
+#mess canvas{position:absolute;inset:0;width:100%;height:100%;transition:opacity .6s;animation:plop .16s ease-out}
+#mess canvas.off{opacity:0}
+@keyframes plop{from{transform:scale(1.35);opacity:0}}
+#event{position:absolute;left:16px;top:14px;display:grid;background:rgba(30,16,48,.88);border-radius:10px;padding:8px 14px;max-width:250px;font-size:.84rem;color:var(--dim)}
+#event b{font:700 1.02rem/1.25 Unbounded,sans-serif;color:var(--gold)}
+#tester{position:fixed;left:16px;top:92px;width:290px;z-index:3;display:grid;gap:8px;justify-items:start}
+#tester button{padding:8px 10px;font-size:.84rem}
+#tester>div{display:none;grid-template-columns:1fr 1fr;gap:6px;background:rgba(30,16,48,.95);border-radius:12px;padding:12px;width:100%}
+#tester.open>div{display:grid}
+#tester p{grid-column:1/-1;font-size:.8rem}
+#t-note{color:var(--gold);min-height:1.2em}
 #rage{position:absolute;inset:0;box-shadow:inset 0 0 60px 6px rgba(255,90,10,.5),inset 0 14px 60px rgba(255,170,30,.35);animation:burn .33s infinite alternate ease-in-out}
 #rage.weak{box-shadow:none}
 #rage b{position:absolute;left:50%;bottom:120px;transform:translateX(-50%);white-space:nowrap;padding:7px 16px;border-radius:9px;background:#ff7a1f;color:#2c1503}
@@ -88,6 +104,9 @@ body.touch #pads{position:absolute;right:18px;bottom:26px;display:grid;gap:8px;g
 @media (max-width:760px){
   .panel,.side{left:50%;transform:translate(-50%,-50%);padding:20px}
   #lobby{top:58px;transform:translateX(-50%);max-height:calc(100dvh - 250px)}
+  #event{top:auto;left:12px;top:128px;max-width:44vw;padding:6px 10px;font-size:.74rem}
+  #event b{font-size:.86rem}
+  #tester{top:204px;left:12px;width:min(290px,calc(100vw - 24px))}
   #question{top:58px;width:calc(100vw - 24px);font-size:.92rem;padding:7px 12px}
   #players{top:120px;right:12px;min-width:130px}
   #players li{font-size:.8rem;padding:3px 8px}

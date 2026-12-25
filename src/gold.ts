@@ -54,7 +54,7 @@ export class GoldStack extends THREE.InstancedMesh {
 }
 
 interface View {p: THREE.Vector3; q: THREE.Quaternion; tp: THREE.Vector3; tq: THREE.Quaternion; speed: number}
-const CAP = 64
+const CAP = 180
 const ray = new THREE.Ray()
 const back = new THREE.Quaternion()
 const spot = new THREE.Vector3()

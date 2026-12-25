@@ -1,6 +1,6 @@
 import RAPIER from '@dimforge/rapier3d-compat'
 import {
-  BRAZIERS, BUTTON, CATAPULT_ANGLES, EDGE_R, GRAVITY, INGOT, PIVOT_Y, PLATE, REST, VAULT, throwSpeed, toLocal, toWorld, type P3,
+  BRAZIERS, BUTTON, PALMS, PILES, PILE_SIZE, SNOW_PILE, CATAPULT_ANGLES, EDGE_R, GRAVITY, INGOT, PIVOT_Y, PLATE, REST, VAULT, throwSpeed, toLocal, toWorld, type P3,
 } from './layout'
 
 const STEP = 1 / 60
@@ -30,6 +30,9 @@ export class GoldSim {
   private ingots = new Map<number, Ingot>()
   private walkers = new Map<string, Walker>()
   private plates: RAPIER.Collider[][] = []
+  private floor!: RAPIER.Collider
+  private palms: RAPIER.Collider[] = []
+  private snow!: RAPIER.Collider
   private gone: number[] = []
   private nextId = 1
   private acc = 0
@@ -45,7 +48,10 @@ export class GoldSim {
     const fixed = (d: RAPIER.ColliderDesc, p: P3) =>
       this.world.createCollider(d.setTranslation(p.x, p.y, p.z).setFriction(0.9))
     // Товста плита: швидкий злиток крізь неї не проскочить
-    fixed(RAPIER.ColliderDesc.cylinder(2, EDGE_R), {x: 0, y: -2, z: 0})
+    this.floor = fixed(RAPIER.ColliderDesc.cylinder(2, EDGE_R), {x: 0, y: -2, z: 0})
+    this.palms = PALMS.map(p => fixed(RAPIER.ColliderDesc.cylinder(2.2, 0.28), {...p, y: 2.2}))
+    this.snow = fixed(RAPIER.ColliderDesc.ball(1.1), {...SNOW_PILE, y: -0.2})
+    this.arena(null)
     fixed(RAPIER.ColliderDesc.cylinder(0.175, 1.4), {...VAULT, y: 0.175})
     fixed(RAPIER.ColliderDesc.cylinder(0.45, 0.85), {...BUTTON, y: 0.45})
     for (const b of BRAZIERS) fixed(RAPIER.ColliderDesc.cylinder(1.15, 0.4), {...b, y: 1.15})
@@ -103,15 +109,37 @@ export class GoldSim {
   reset(n: number) {
     for (const g of [...this.ingots.values()]) this.remove(g, GONE.held)
     this.openPlates()
-    for (let i = 0; i < n; i++) {
-      const body = this.world.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setCcdEnabled(true).setAngularDamping(0.7).setLinearDamping(0.05))
-      this.world.createCollider(
-        RAPIER.ColliderDesc.cuboid(INGOT.x / 2, INGOT.y / 2, INGOT.z / 2).setDensity(6).setFriction(0.95).setRestitution(0.06), body)
-      const g: Ingot = {id: this.nextId++, body, holder: null, flung: false, sent: false}
-      this.ingots.set(g.id, g)
-    }
+    for (let i = 0; i < n; i++) this.create()
     this.stack()
   }
+  private create() {
+    const body = this.world.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setCcdEnabled(true).setAngularDamping(0.7).setLinearDamping(0.05))
+    this.world.createCollider(
+      RAPIER.ColliderDesc.cuboid(INGOT.x / 2, INGOT.y / 2, INGOT.z / 2).setDensity(6).setFriction(0.95).setRestitution(0.06), body)
+    const g: Ingot = {id: this.nextId++, body, holder: null, flung: false, sent: false}
+    this.ingots.set(g.id, g)
+    return g
+  }
+  /** Бонусні злитки падають згори на лопату; lay — покласти одразу, без польоту. */
+  addGold(plate: number, n: number, lay = false) {
+    const have = this.counts()[plate]
+    for (let i = 0; i < n; i++) {
+      const k = i % 4
+      const y = lay ? 0.85 + (Math.floor((have + i) / 4) + 1) * 0.3 : 2.2 + Math.floor(i / 4) * 0.35
+      this.place(this.create(), toWorld(plate, ((k % 2) - 0.5) * 0.8, y, PLATE.z + (Math.floor(k / 2) - 0.5) * 0.6), -CATAPULT_ANGLES[plate])
+    }
+  }
+  /** Перешкоди й підлога під поточний івент. */
+  arena(event: string | null) {
+    const ice = event === 'winter'
+    this.floor.setFriction(ice ? 0.03 : 0.9)
+    this.floor.setFrictionCombineRule(ice ? RAPIER.CoefficientCombineRule.Min : RAPIER.CoefficientCombineRule.Average)
+    this.snow.setEnabled(ice)
+    this.palms.forEach(c => c.setEnabled(event === 'monkeys'))
+    for (const g of this.ingots.values()) if (!g.holder) g.body.wakeUp()
+  }
+  where(id: string): P3 | undefined { return this.walkers.get(id)?.p }
+
   /** Повернути все вціліле на піддон перед новим раундом. */
   restack() {
     this.openPlates()
@@ -123,12 +151,13 @@ export class GoldSim {
   private stack() {
     let i = 0
     for (const g of this.ingots.values()) {
-      const layer = Math.floor(i / 6)
+      const pile = PILES[Math.min(PILES.length - 1, Math.floor(i / PILE_SIZE))]
+      const layer = Math.floor((i % PILE_SIZE) / 6)
       const k = i++ % 6
       const x = (Math.floor(k / 3) - 0.5) * 0.74
       const z = ((k % 3) - 1) * 0.4
       const turn = layer % 2 === 1
-      this.place(g, {x: VAULT.x + (turn ? z : x), y: 0.36 + INGOT.y / 2 + layer * (INGOT.y + 0.012), z: VAULT.z + (turn ? x : z)}, turn ? Math.PI / 2 : 0)
+      this.place(g, {x: pile.x + (turn ? z : x), y: pile.y + INGOT.y / 2 + layer * (INGOT.y + 0.012), z: pile.z + (turn ? x : z)}, turn ? Math.PI / 2 : 0)
     }
   }
   private place(g: Ingot, p: P3, yaw: number) {
@@ -141,12 +170,12 @@ export class GoldSim {
     g.body.setAngvel({x: 0, y: 0, z: 0}, true)
   }
 
-  /** Згорає все, що не лежить на лопатах (або не на вказаній лопаті). */
-  burnExcept(only?: number) {
+  /** Згорає все, що не лежить на лопатах (або не на вказаних лопатах). */
+  burnExcept(keep?: number[]) {
     for (const g of [...this.ingots.values()]) {
       if (g.flung) continue
       const c = this.plateOf(g)
-      if (c < 0 || (only !== undefined && c !== only)) this.remove(g, GONE.burned)
+      if (c < 0 || (keep && !keep.includes(c))) this.remove(g, GONE.burned)
     }
   }
   /** Мотузку перерізано: катапульта жбурляє все, що на ній лежало. */

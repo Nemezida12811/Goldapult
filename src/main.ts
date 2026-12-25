@@ -10,11 +10,12 @@ import type {BoardView} from './board'
 import {Character, DOWN_HIT, DOWN_LEN, lying} from './character'
 import {Hands} from './hands'
 import {Input} from './input'
-import {defaultQuestions, parseQuestions, type Question} from './questions'
-import {CUT_FIRST, CUT_STEP, CUT_TOTAL, KICK_PAUSE, MAX_PLAYERS, RAGE_TIME, STAND_UP, type GameState, type Kick, type Player} from './rules'
+import {clearMess, mess} from './mess'
+import {defaultQuestions, parseQuestions, rankedQuestions, type Question} from './questions'
+import {CUT_FIRST, CUT_STEP, CUT_TOTAL, KICK_PAUSE, MAX_PLAYERS, RAGE_TIME, REVEAL, STAND_UP, type EventKind, type Fx, type GameState, type Kick, type Mode, type Player} from './rules'
 import {Session, type Pos} from './session'
 import {burning, fallTime, play, setVolume, sfx, sound, unlockAudio, type Clip, type Place, type Voice} from './sfx'
-import {BRAZIERS, BUTTON, EDGE_R, GRAVITY, VAULT, throwSpeed, toLocal, toWorld, type P3} from './layout'
+import {BRAZIERS, BUTTON, EDGE_R, GRAVITY, PALMS, PERCH, SNOW_PILE, VAULT, freeFloor, throwSpeed, toLocal, toWorld, type P3} from './layout'
 import {Stage, type Quality} from './stage'
 import {PLAYER_COLORS} from './textures'
 
@@ -51,6 +52,12 @@ let falling = false
 let fallEnds = 0
 let stun = 0
 let kickReady = 0
+const vel = {x: 0, z: 0} // власна швидкість: на льоду змінюється поволі
+let snow = 0 // сніжок у руках
+let atPile = false
+let firstFall = true // рідкісний крик можливий лише при першому падінні за гру
+let watching = false // автор питання дивиться згори
+const slipAsked = new Map<number, number>()
 const push = {x: 0, z: 0} // розгін від чужого пінка
 let lastPos = 0
 const asked = new Map<number, number>() // щойно попрошені злитки, щоб не просити двічі
@@ -58,8 +65,13 @@ const asked = new Map<number, number>() // щойно попрошені зли�
 const myPlayer = () => state?.players.find(p => p.id === session?.net.selfId)
 const laid = (s: GameState) => s.counts.reduce((a, b) => a + b, 0)
 
+/** Автор питання: спершу вибирає відповідь, потім спостерігає. */
+const answering = () => state?.phase === 'about' && state.about?.id === session?.net.selfId
+const isAuthor = () => !!state?.author && state.author === session?.net.selfId && ['question', 'cut', 'result'].includes(state.phase)
+const frozen = () => answering() || isAuthor()
+
 function pressButton() {
-  if (atButton && !target && stun <= 0 && state?.phase === 'question') {
+  if (atButton && !target && !frozen() && stun <= 0 && state?.phase === 'question') {
     session?.act({t: 'press'})
     stage.press()
   }
@@ -68,7 +80,7 @@ function pressButton() {
 /** Замах видно одразу, а сам удар зараховується, коли нога долітає вперед. */
 function kick() {
   const now = performance.now()
-  if (!session || !state || falling || stun > 0 || now < kickReady) return
+  if (!session || !state || falling || stun > 0 || now < kickReady || frozen()) return
   kickReady = now + KICK_PAUSE
   hands?.kick()
   chars.get(session.net.selfId)?.kick()
@@ -137,7 +149,8 @@ function updateRage(dt: number, time: number, now: number) {
 function onKick(k: Kick) {
   const mine = session?.net.selfId
   if (k.by !== mine) chars.get(k.by)?.kick()
-  if (k.hit || k.gold) play('kick', k.hit === mine ? HERE : placeOf(k.by))
+  if (k.slip) sfx.slip()
+  else if (k.hit || k.gold) play('kick', k.hit === mine ? HERE : placeOf(k.by))
   if (k.strong) {
     const r = rages.get(k.by)
     if (r) r.strong = false
@@ -152,7 +165,9 @@ function onKick(k: Kick) {
   const id = k.hit
   const c = chars.get(id)
   if (c) {
-    c.hurt(k.x, k.z)
+    // Послизнувся — ноги вперед, падає на спину; від удару падає за його напрямком
+    if (k.slip) c.hurt(-Math.sin(c.rotation.y), -Math.cos(c.rotation.y))
+    else c.hurt(k.x, k.z)
     stage.puff(c.position)
     if (k.rage) rages.set(id, {until: performance.now() + STAND_UP + RAGE_TIME, strong: true, voice: null})
     // Перші два падіння мовчки, далі дедалі голосніше обурення
@@ -164,16 +179,107 @@ function onKick(k: Kick) {
     }, DOWN_HIT * 1000)
   }
   if (k.hit !== mine || falling) return
-  const force = 6.5 * (k.strong ? 5 : 1)
+  const force = k.slip ? 3.5 : 6.5 * (k.strong ? 5 : 1)
+  vel.x = vel.z = 0
+  snow = 0
   push.x = k.x * force
   push.z = k.z * force
-  me.vy = k.strong ? 7.5 : 4.6
+  me.vy = k.strong ? 7.5 : k.slip ? 2.6 : 4.6
   me.p.y = Math.max(me.p.y, 0.02)
   stun = DOWN_LEN
   charge = -1
   stage.shake = k.strong ? 1 : 0.5
   if (k.rage) say('РЕЙДЖ! Імунітет і пінок ×5', 2600)
+  else if (k.slip) say(myPlayer()?.carry ? 'Банан! Золото розсипалось' : 'Банан!', 1300)
   else say(myPlayer()?.carry ? 'Пінок! Золото розсипалось' : 'Пінок!', 1300)
+}
+
+// ---------- Івенти ----------
+
+const EVENT_INFO: Record<EventKind, [string, string]> = {
+  crush: ['Симпатія', 'Ти не можеш відвести погляд від своєї симпатії'],
+  monkeys: ['Мавпи', 'Обходь бананові шкурки, на них падають'],
+  winter: ['Зима', 'Слизько! Сніжки бери з кучугури, кидай на F'],
+  gulls: ['Чайки', 'Бережи голову'],
+}
+let ambience: Voice | null = null
+let shownEvent: EventKind | null = null
+
+function setEvent(e: EventKind | null) {
+  if (e === shownEvent) return
+  shownEvent = e
+  ambience?.stop()
+  ambience = null
+  stage.arena.set(e)
+  snow = 0
+  if (e !== 'crush') input.lockYaw = false
+  if (e === 'monkeys') ambience = play('monkeys', HERE, true)
+  if (e === 'gulls') ambience = play('gulls', HERE, true)
+  if (e) say(`${EVENT_INFO[e][0]}! ${EVENT_INFO[e][1]}`, 4200)
+}
+
+function onFx(f: Fx) {
+  if (f.t === 'peel') {
+    stage.arena.throwPeel(f.id, f.m, f.x, f.z)
+    sfx.toss()
+    return
+  }
+  const c = chars.get(f.id)
+  if (!c) return
+  const mine = f.id === session?.net.selfId
+  stage.arena.poop(f.g, () => v3.copy(c.position).setY(c.position.y + 2).clone(), () => {
+    if (!mine) return
+    mess('poop', 3000)
+    sfx.splat()
+  })
+}
+
+/** Погляд прикутий до голови симпатії: по горизонталі зовсім, по вертикалі ±45°. */
+function lockOnCrush(dt: number, time: number) {
+  const id = state?.event === 'crush' && !frozen() ? state.crush[session!.net.selfId] : undefined
+  const c = id ? chars.get(id) : undefined
+  input.lockYaw = !!c
+  stage.arena.heartOver(c ? c.position : null, time)
+  if (!c) return
+  const from = input.first ? v3.set(me.p.x, me.p.y + EYE, me.p.z) : v3.copy(stage.camera.position)
+  const dx = c.position.x - from.x
+  const dz = c.position.z - from.z
+  const d = Math.hypot(dx, dz)
+  if (d > 0.25) {
+    const turn = Math.atan2(-dx, -dz) - input.yaw
+    input.yaw += Math.atan2(Math.sin(turn), Math.cos(turn)) * (1 - Math.exp(-16 * dt))
+  }
+  const head = Math.atan2(c.position.y + 1.5 - from.y, Math.max(d, 0.6))
+  input.look = THREE.MathUtils.clamp(input.look, Math.max(-1.35, head - Math.PI / 4), Math.min(1.35, head + Math.PI / 4))
+}
+
+/** Сніжка влучає в того, крізь кого пролітає; забруднює екран лише собі сама жертва. */
+function snowHit(p: THREE.Vector3, by: string) {
+  for (const [id, c] of chars) {
+    if (id === by || Math.hypot(c.position.x - p.x, c.position.z - p.z) > 0.55 || p.y < c.position.y || p.y > c.position.y + 2.1) continue
+    if (id === session?.net.selfId) {
+      mess('snow', 4000)
+      stage.shake = 0.3
+    }
+    sfx.snow()
+    return true
+  }
+  return false
+}
+
+function updateEvents(dt: number, time: number) {
+  if (state?.event === 'monkeys' && me.p.y === 0 && stun <= 0 && !falling && !frozen()) {
+    const id = stage.arena.peelUnder(me.p)
+    if (id && performance.now() - (slipAsked.get(id) ?? -9e9) > 400) {
+      slipAsked.set(id, performance.now())
+      const l = Math.hypot(vel.x, vel.z)
+      const [x, z] = l > 0.5 ? [vel.x, vel.z] : [Math.sin(me.yaw), Math.cos(me.yaw)]
+      session!.act({t: 'slip', id, x, z})
+    }
+  }
+  stage.arena.update(dt, time, snowHit)
+  if (ambience && state?.event === 'gulls') ambience.move(heard(stage.arena.gullAt(0)))
+  stage.arena.showCloud(!!state?.author && ['question', 'cut', 'result'].includes(state.phase))
 }
 
 function pushOut(c: P3, r: number) {
@@ -186,17 +292,46 @@ function pushOut(c: P3, r: number) {
   }
 }
 
+/** Повернути на платформу. */
+function respawn(y: number) {
+  me.vy = push.x = push.z = vel.x = vel.z = 0
+  falling = false
+  stun = 0
+  do me.p.set((Math.random() - 0.5) * 6, y, 10.2 + Math.random() * 1.5)
+  while (!freeFloor(me.p.x, me.p.z))
+  input.yaw = 0
+}
+
 function moveMe(dt: number) {
   input.read()
+  const author = isAuthor()
+  if (author !== watching) {
+    watching = author
+    if (author) { input.yaw = 0; input.look = -0.5; snow = 0; charge = -1 }
+    else respawn(3)
+  }
+  if (author) {
+    me.p.set(PERCH.x, PERCH.y, PERCH.z)
+    me.vy = stun = 0
+    falling = false
+    me.yaw = input.yaw + Math.PI
+    return
+  }
+  if (answering()) input.x = input.y = 0
   const sin = Math.sin(input.yaw)
   const cos = Math.cos(input.yaw)
   const vx = input.x * cos - input.y * sin
   const vz = -input.x * sin - input.y * cos
   stun = Math.max(0, stun - dt)
   const grip = stun > 0 ? 0 : 1
-  me.p.x += (vx * 7 * grip + push.x) * dt
-  me.p.z += (vz * 7 * grip + push.z) * dt
-  const drag = Math.exp(-(me.p.y > 0 ? 0.6 : 9) * dt)
+  // На льоду розгін і гальмування повільні, тож після зупинки ще несе
+  const ice = state?.event === 'winter' && me.p.y >= 0
+  const follow = ice ? 1 - Math.exp(-(Math.hypot(vx, vz) > 0.1 ? 2.6 : 1.3) * dt) : 1
+  vel.x += (vx * 7 * grip - vel.x) * follow
+  vel.z += (vz * 7 * grip - vel.z) * follow
+  me.p.x += (vel.x + push.x) * dt
+  me.p.z += (vel.z + push.z) * dt
+  const drag = Math.exp(-(me.p.y > 0 ? 0.6 : ice ? 1.6 : 9) * dt)
   push.x *= drag
   push.z *= drag
   if (input.first) me.yaw = input.yaw + Math.PI
@@ -216,19 +351,16 @@ function moveMe(dt: number) {
     if (!falling) {
       falling = true
       stun = 0
-      const rare = Math.random() < RARE_FALL
+      const rare = firstFall && Math.random() < RARE_FALL
+      firstFall = false
+      snow = 0
       fallEnds = performance.now() + fallTime(rare) * 1000 // летимо рівно стільки, скільки звучить крик
       onFall(session!.net.selfId, rare)
       session!.sendFall(rare)
       say(myPlayer()?.carry ? 'Ти впав, золото з рук пропало' : 'Ти впав', 2600)
     }
     me.vy = Math.max(me.vy, -24)
-    if (performance.now() >= fallEnds) {
-      falling = false
-      me.vy = push.x = push.z = 0
-      me.p.set((Math.random() - 0.5) * 4, 4, 11)
-      input.yaw = 0
-    }
+    if (performance.now() >= fallEnds) respawn(4)
     return
   }
 
@@ -237,6 +369,8 @@ function moveMe(dt: number) {
   pushOut(VAULT, 1.75)
   pushOut(BUTTON, 1.25)
   BRAZIERS.forEach(b => pushOut(b, 0.75))
+  if (state?.event === 'monkeys') PALMS.forEach(p => pushOut(p, 0.65))
+  if (state?.event === 'winter') pushOut(SNOW_PILE, 1.6)
   stage.catapults.forEach((_, i) => {
     // Рама й лопата: два прямокутники у власних координатах катапульти
     const l = toLocal(i, me.p)
@@ -263,11 +397,17 @@ function aimFrom() {
 
 const RARE_FALL = 0.1 // як часто звучить рідкісний крик
 const REACH = 3.4
+const SNOW_MAX = 3
 /** Взяти можна лише злиток, на який вказує точка посередині екрана. */
 function findTarget() {
   target = 0
-  atButton = Math.hypot(me.p.x - BUTTON.x, me.p.z - BUTTON.z) < 2.1 && me.p.y > -1
-  if (state?.phase !== 'question' || falling || stun > 0 || (myPlayer()?.carry ?? 0) >= CARRY_MAX) return
+  atPile = false
+  atButton = !frozen() && Math.hypot(me.p.x - BUTTON.x, me.p.z - BUTTON.z) < 2.1 && me.p.y > -1
+  if (falling || stun > 0 || frozen()) return
+  const carry = myPlayer()?.carry ?? 0
+  const eyeAt = input.first ? eyePos : stage.camera.position
+  if (!carry && snow < SNOW_MAX && stage.arena.aimPile(eyeAt, aimDir) <= REACH + 0.4 + eyeAt.distanceTo(eyePos)) { atPile = true; return }
+  if (state?.phase !== 'question' || snow || carry >= CARRY_MAX) return
   // Зі спини промінь іде від камери, але дотягнутися має сам персонаж
   const from = input.first ? eyePos : stage.camera.position
   const hit = stage.gold.pick(from, aimDir, REACH + from.distanceTo(eyePos))
@@ -278,21 +418,36 @@ function findTarget() {
 function interact(dt: number) {
   repeat -= dt
   const p = myPlayer()
-  const can = !!p && state?.phase === 'question' && !falling && stun <= 0
+  const free = !!p && !falling && stun <= 0 && !frozen()
+  const can = free && (state?.phase === 'question' || snow > 0)
+  if (free && input.use && atPile && repeat <= 0) {
+    snow++
+    sfx.snow()
+    repeat = 0.3
+  }
   if (can && input.use && target && repeat <= 0) {
     session!.act({t: 'grab', id: target})
     asked.set(target, performance.now() + 500)
     repeat = 0.18
   }
   // Кидок: тримаєш — набирається сила, відпускаєш — летить
-  if (!can || !p.carry) charge = -1
+  if (!can || !(p!.carry || snow)) charge = -1
   else if (input.throwing) charge = Math.max(0, charge) + dt
   const k = Math.min(1, Math.max(0, charge) / 0.9)
   if (charge >= 0) {
     const from = eyePos.clone().addScaledVector(aimDir, 0.75)
     from.y -= 0.22
     const dir = aimDir.clone().setY(aimDir.y + 0.22).normalize() // трохи вгору, щоб летіло дугою
-    if (input.throwing) stage.aim.show(from, dir.clone().multiplyScalar(throwSpeed(k)), GRAVITY)
+    const speed = snow ? 10 + 9 * k : throwSpeed(k)
+    if (input.throwing) stage.aim.show(from, dir.clone().multiplyScalar(speed), GRAVITY)
+    else if (snow) {
+      const b = [from.x, from.y, from.z, dir.x * speed, dir.y * speed, dir.z * speed]
+      stage.arena.addBall(session!.net.selfId, b)
+      session!.sendSnow(b)
+      snow--
+      sfx.toss()
+      charge = -1
+    }
     else {
       session!.act({t: 'throw', p: {x: from.x, y: from.y, z: from.z}, d: {x: dir.x, y: dir.y, z: dir.z}, k})
       sfx.toss()
@@ -300,7 +455,10 @@ function interact(dt: number) {
     }
   }
   if (charge < 0) stage.aim.hide()
-  if (hands) hands.charge = Math.max(0, charge) ? k : 0
+  if (hands) {
+    hands.charge = Math.max(0, charge) ? k : 0
+    hands.snow = snow
+  }
   $('power').hidden = charge < 0
   $('power').style.setProperty('--k', `${k}`)
 }
@@ -338,6 +496,9 @@ function onState(s: GameState) {
   for (const id of [...chars.keys()]) if (!ids.has(id)) removeChar(id)
 
   const p = myPlayer()
+  setEvent(s.phase === 'lobby' || s.phase === 'end' ? null : s.event)
+  if (s.event === 'monkeys') stage.arena.sync(s.peels)
+  showAbout()
   if (p && before && prev && s.phase === 'question' && (p.carry > before.carry || laid(s) > laid(prev))) sfx.clink()
 
   if (prev?.phase !== s.phase || prev.round !== s.round) {
@@ -345,10 +506,19 @@ function onState(s: GameState) {
       revealed = false
       stage.catapults.forEach(c => c.reset())
     }
-    if (s.phase === 'question') { sfx.round(); say(`Раунд ${s.round}`, 1600) }
+    if (s.round === 1 && prev?.round !== 1) firstFall = true
+    if (s.phase === 'about') {
+      sfx.round()
+      if (!answering()) say(`${nameOf(s.about?.id)} відповідає на питання про себе`, 3500)
+    }
+    if (s.phase === 'question' && !s.event) {
+      if (prev?.phase !== 'about') sfx.round()
+      say(isAuthor() ? 'Дивись, чи добре тебе знають' : s.mode === 'ranked' && s.round === 1 ? 'Перше місце дає +10% золота, друге вціліє' : `Раунд ${s.round}`, s.round === 1 && s.mode === 'ranked' ? 3600 : 1800)
+    } else if (s.phase === 'question') sfx.round()
+    if (s.phase === 'lobby' || s.phase === 'end') clearMess()
     if (s.phase === 'cut') say('Ріжемо мотузки!', 1800)
     if (s.phase === 'result') {
-      say(s.gold ? `Врятовано злитків: ${s.gold}` : 'Усе золото полетіло', 3600)
+      say(s.gold ? `Врятовано злитків: ${s.gold}${s.bonus ? ` (бонус +${s.bonus})` : ''}` : 'Усе золото полетіло', 3600)
       if (s.gold) {
         sfx.win()
         chars.forEach(c => c.celebrate())
@@ -358,6 +528,30 @@ function onState(s: GameState) {
     if (s.phase === 'end' && s.gold) chars.forEach(c => c.celebrate())
   }
   renderPanels()
+}
+
+const nameOf = (id?: string | null) => state?.players.find(p => p.id === id)?.name ?? 'Гравець'
+
+/** Питання про себе бачить лише той, кому воно дісталося. */
+let aboutKey = ''
+function showAbout() {
+  const a = answering() ? state!.about! : null
+  const key = a ? `${state!.round}${a.q}` : ''
+  if (key === aboutKey) return
+  aboutKey = key
+  $('about').hidden = !a
+  if (!a) {
+    if (isAuthor()) input.lock()
+    return
+  }
+  input.unlock()
+  $('about-q').textContent = a.q
+  $('about-options').replaceChildren(...a.options.map((o, i) => {
+    const b = el('button', o) as HTMLButtonElement
+    b.type = 'button'
+    b.onclick = () => session?.act({t: 'answer', i})
+    return b
+  }))
 }
 
 function removeChar(id: string) {
@@ -381,11 +575,19 @@ function cutIndexes(): Set<number> {
   return done
 }
 
+/** Друге місце підсвічується трохи раніше за перше. */
+function optionState(c: {isCut: boolean; won: boolean}, i: number) {
+  if (c.isCut) return 'wrong'
+  if (c.won) return 'right'
+  const elapsed = state?.phase === 'cut' ? CUT_TOTAL - (endsAt - performance.now()) : Infinity
+  return state?.second === i && elapsed > REVEAL - 1300 ? 'second' : 'idle'
+}
+
 function syncCatapults() {
   if (!state) return
   const cut = cutIndexes()
   const elapsed = state.phase === 'cut' ? CUT_TOTAL - (endsAt - performance.now()) : Infinity
-  const show = state.correct !== null && elapsed > CUT_FIRST + CUT_STEP * 2 + 1100
+  const show = state.correct !== null && elapsed > REVEAL
   if (show && !revealed) {
     revealed = true
     stage.catapults[state.correct!].won = true
@@ -394,7 +596,7 @@ function syncCatapults() {
   stage.catapults.forEach((c, i) => {
     if (cut.has(i)) c.cut()
     const count = state!.counts[i]
-    c.setSign(state!.options[i] ?? '', c.isCut ? 0 : count, c.isCut ? 'wrong' : c.won ? 'right' : 'idle')
+    c.setSign(state!.options[i] ?? '', c.isCut ? 0 : count, optionState(c, i))
   })
   if (state.phase === 'cut' && elapsed > 600) {
     const beat = Math.floor(elapsed / 420)
@@ -411,16 +613,18 @@ function boardView(): BoardView {
   if (!session) return {...blank, title: 'Вікторина на золото', text: 'Золоті катапульти'}
   if (!state || state.phase === 'lobby') return {...blank, title: 'Кімната', text: 'Гра ось-ось почнеться'}
   if (state.phase === 'end') {
-    return {...blank, title: 'Кінець гри', text: state.gold ? `Команда врятувала ${state.gold} з ${state.start}` : 'Золота не лишилося'}
+    return {...blank, title: 'Кінець гри', text: state.gold ? `У команди ${state.gold}, на старті було ${state.start}` : 'Золота не лишилося'}
   }
   const t = secondsLeft()
+  const title = `Раунд ${state.round} з ${state.rounds}${state.event ? ` · ${EVENT_INFO[state.event][0]}` : ''}${state.paused ? ' · пауза' : ''}`
+  if (state.phase === 'about') return {...blank, title, timer: `${t}`, text: `${nameOf(state.about?.id)} обирає відповідь про себе`}
   return {
-    title: `Раунд ${state.round} з ${state.rounds}`,
+    title,
     timer: state.phase === 'question' ? `${t}` : '',
     urgent: t <= 10,
     text: state.question,
     options: state.options,
-    states: stage.catapults.map(c => (c.isCut ? 'wrong' : c.won ? 'right' : 'idle')),
+    states: stage.catapults.map(optionState),
   }
 }
 
@@ -447,23 +651,29 @@ function updateHud(now: number) {
   $('question').classList.toggle('off', visible || !['question', 'cut'].includes(state.phase))
 
   const prompt: [string, string][] = []
-  if (playing && p) {
+  if (p && !frozen() && atPile) prompt.push(['E', 'Взяти сніжку'])
+  if (p && !frozen() && snow) prompt.push(['F', `Кинути сніжку (${snow})`])
+  if (playing && p && !frozen()) {
     if (target) prompt.push(['E', 'Взяти'])
     else if (atButton) prompt.push(['E', p.ready ? 'Скасувати' : 'Завершити раунд'])
     if (p.carry) prompt.push(['F', 'Кинути, тримай для сили'])
   }
 
-  const key = JSON.stringify([prompt, state.question, playing && t, state.gold, state.counts, state.players])
+  if (isAuthor()) prompt.push(['', 'Питання про тебе. Спостерігай згори'])
+  const crush = state.event === 'crush' && !frozen() ? state.crush[session.net.selfId] : undefined
+  const key = JSON.stringify([prompt, state.event, crush, state.author, state.paused, state.question, playing && t, state.gold, state.counts, state.players])
   if (key === hudKey) return
   hudKey = key
   $('question').textContent = `${state.question}${playing ? ` · ${t} с` : ''}`
+  $('event').hidden = !state.event || state.phase === 'end'
+  if (state.event) $('event').replaceChildren(el('b', EVENT_INFO[state.event][0]), el('span', crush ? `Твоя симпатія: ${nameOf(crush)}` : EVENT_INFO[state.event][1]))
   $('g-total').textContent = `${state.gold}`
   $('g-carry').textContent = `${p?.carry ?? 0}`
   $('g-bets').textContent = `${laid(state)}`
   $('prompt').replaceChildren(...prompt.flatMap(([k, text]) => (k && !document.body.classList.contains('touch') ? [el('kbd', k), text] : [text])))
   $('players').replaceChildren(...state.players.map(x => {
     const li = el('li')
-    li.append(dot(x), el('span', x.name), el('em', x.ready ? 'готово' : ''), el('b', x.carry ? `${x.carry}` : ''))
+    li.append(dot(x), el('span', x.name), el('em', x.id === state!.author ? 'автор' : x.ready ? 'готово' : ''), el('b', x.carry ? `${x.carry}` : ''))
     return li
   }))
 }
@@ -486,13 +696,15 @@ function renderPanels() {
   $('host').hidden = !host
   $('wait').hidden = host
   $('count').textContent = `Гравців: ${state.players.length} з ${MAX_PLAYERS}`
+  $('tester').hidden = !host || !state.tester || state.phase === 'lobby' || state.phase === 'end'
+  $('t-pause').textContent = state.paused ? 'Продовжити час' : 'Зупинити час'
   $('purse').hidden = state.phase === 'lobby' || state.phase === 'end'
   $('end').hidden = state.phase !== 'end'
   $('again').hidden = !host
   $('again-wait').hidden = host
   if (state.phase === 'end') {
     $('saved').textContent = `${state.gold}`
-    $('of').textContent = `злитків із ${state.start} вціліло після ${state.round} ${state.round === 1 ? 'раунду' : 'раундів'}`
+    $('of').textContent = `злитків у команди. На старті було ${state.start}, зіграно раундів: ${state.round}`
   }
 }
 
@@ -532,12 +744,14 @@ async function enter(mode: 'host' | 'guest' | 'solo', code = '') {
       pos: (id, p: Pos) => {
         const c = chars.get(id)
         if (!c || id === session?.net.selfId) return
-        c.target.set(THREE.MathUtils.clamp(p[0], -150, 150), THREE.MathUtils.clamp(p[1], -100, 6), THREE.MathUtils.clamp(p[2], -150, 150))
+        c.target.set(THREE.MathUtils.clamp(p[0], -150, 150), THREE.MathUtils.clamp(p[1], -100, 20), THREE.MathUtils.clamp(p[2], -150, 150))
         c.targetYaw = p[3]
       },
       gold: d => stage.gold.apply(d, (p, why) => { if (why === 1) stage.sparks(p) }),
       kick: onKick,
       fall: onFall,
+      fx: onFx,
+      snow: (from, b) => stage.arena.addBall(from, b),
       gone: removeChar,
       hostLost: () => say('Хост від’єднався. Чекаємо, чи повернеться', 60000),
       full: () => leave('Кімната заповнена: максимум 8 гравців.'),
@@ -575,6 +789,9 @@ function leave(message = '') {
     clearTimeout(joinTimer)
     ;[...chars.keys()].forEach(removeChar)
     stage.gold.clear()
+    setEvent(null)
+    clearMess()
+    $('about').hidden = true
     $('hud').hidden = $('lobby').hidden = $('end').hidden = true
     $('menu').hidden = false
   } else {
@@ -622,13 +839,41 @@ readCustom()
 $('start').onclick = () => {
   input.lock()
   const own = readCustom()
-  session?.start(own.length ? own : defaultQuestions, {
+  const mode = $<HTMLSelectElement>('mode').value as Mode
+  session?.start(mode === 'ranked' ? rankedQuestions : own.length ? own : defaultQuestions, {
+    mode,
+    tester: $<HTMLInputElement>('tester-on').checked,
     rounds: +$<HTMLSelectElement>('rounds').value,
     gold: +$<HTMLSelectElement>('gold').value,
     seconds: +$<HTMLSelectElement>('seconds').value,
     button: $<HTMLSelectElement>('button').value as 'all' | 'any',
   })
 }
+const MODES: Record<Mode, string> = {
+  classic: 'Одна правильна відповідь. Кожен 3-й раунд — івент, кожен 4-й — питання про когось із гравців.',
+  ranked: 'Перше місце дає +10% вкинутого золота (щонайменше +1), друге вціліє, решта катапульт стріляє.',
+}
+const modeSelect = $<HTMLSelectElement>('mode')
+modeSelect.onchange = () => {
+  $('mode-info').textContent = MODES[modeSelect.value as Mode]
+  $('custom-box').hidden = modeSelect.value === 'ranked'
+}
+modeSelect.onchange(new Event('change'))
+
+// ---------- Панель тестера ----------
+
+document.querySelectorAll<HTMLElement>('[data-test]').forEach(b => (b.onclick = () => {
+  const why = session?.test(b.dataset.test!)
+  $('t-note').textContent = why ?? ''
+}))
+function toggleTester() {
+  if ($('tester').hidden) return
+  const open = $('tester').classList.toggle('open')
+  if (open) input.unlock()
+  else input.lock()
+}
+$('t-toggle').onclick = toggleTester
+
 $('again').onclick = () => session?.toLobby()
 
 // ---------- Налаштування ----------
@@ -645,6 +890,7 @@ function toggleSettings(on = settings.hidden) {
 }
 document.querySelectorAll<HTMLElement>('[data-settings]').forEach(b => (b.onclick = () => toggleSettings()))
 addEventListener('keydown', e => {
+  if (e.code === 'KeyT' && !e.repeat && !(e.target as HTMLElement).closest?.('input,textarea')) toggleTester()
   if (e.code === 'KeyO' && !e.repeat && !(e.target as HTMLElement).closest?.('input:not([type=range]):not([type=checkbox]),textarea')) toggleSettings()
 })
 
@@ -695,6 +941,7 @@ let bob = 0
 function update(dt: number, now: number) {
   const time = now / 1000
   if (session && state) {
+    lockOnCrush(dt, time)
     moveMe(dt)
     aimFrom()
     findTarget()
@@ -719,11 +966,12 @@ function update(dt: number, now: number) {
       session.sendPos([me.p.x, me.p.y, me.p.z, me.yaw])
     }
     updateRage(dt, time, now)
+    updateEvents(dt, time)
     syncCatapults()
     const s = secondsLeft()
     if (state.phase === 'question' && s <= 5 && s !== lastSec) sfx.tick()
     lastSec = s
-    hands!.visible = input.first
+    hands!.visible = input.first && !isAuthor()
     hands!.update(dt, mine?.speed ?? 0, myPlayer()?.carry ?? 0)
     // Вид зі спини (клавіша V): через плече, приціл лишається посередині
     eye.set(me.p.x + Math.cos(input.yaw) * 0.75, me.p.y + 2.15, me.p.z - Math.sin(input.yaw) * 0.75).addScaledVector(aimDir, -input.zoom)

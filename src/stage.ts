@@ -4,6 +4,7 @@ import {OutputPass} from 'three/examples/jsm/postprocessing/OutputPass.js'
 import {ShaderPass} from 'three/examples/jsm/postprocessing/ShaderPass.js'
 import {RenderPass} from 'three/examples/jsm/postprocessing/RenderPass.js'
 import {UnrealBloomPass} from 'three/examples/jsm/postprocessing/UnrealBloomPass.js'
+import {Arena} from './arena'
 import {Board} from './board'
 import {Catapult} from './catapult'
 import {Flame} from './flame'
@@ -32,6 +33,7 @@ export class Stage {
   gold = new GoldView()
   aim = new Aim()
   particles = new Particles()
+  arena!: Arena
   shake = 0
   /** Одне світло на всі вогні: нові джерела змусили б перекомпілювати шейдери. */
   private blaze = new THREE.PointLight('#ff7a22', 0, 9, 1.8)
@@ -89,6 +91,8 @@ export class Stage {
     this.cap.add(dome)
     for (const m of [pallet, hoop, base, collar, dome]) m.castShadow = m.receiveShadow = true
     scene.add(this.blaze, this.board, pallet, hoop, base, collar, this.cap, this.gold.mesh, this.aim.mesh, this.particles.points)
+
+    this.arena = new Arena(scene, this.particles)
 
     const target = new THREE.WebGLRenderTarget(4, 4, {type: THREE.HalfFloatType, samples: 4})
     this.composer = new EffectComposer(this.renderer, target)

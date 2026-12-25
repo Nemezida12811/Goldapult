@@ -12,7 +12,7 @@ export interface BoardView {
   urgent: boolean
   text: string
   options: string[]
-  states: ('idle' | 'wrong' | 'right')[]
+  states: ('idle' | 'wrong' | 'right' | 'second')[]
 }
 
 /** Велике табло позаду катапульт. */
@@ -104,7 +104,7 @@ export class Board extends THREE.Group {
         const y = 440 + Math.floor(i / 2) * 168
         const st = v.states[i]
         g.globalAlpha = st === 'wrong' ? 0.32 : 1
-        g.fillStyle = st === 'right' ? '#ffcf4d' : '#3a2356'
+        g.fillStyle = st === 'right' ? '#ffcf4d' : st === 'second' ? '#c9d8ea' : '#3a2356'
         g.beginPath()
         g.roundRect(x, y, 700, 146, 18)
         g.fill()
@@ -116,7 +116,7 @@ export class Board extends THREE.Group {
         g.font = `700 72px ${FONT}`
         g.textAlign = 'center'
         g.fillText(LETTERS[i], x + 61, y + 77)
-        g.fillStyle = st === 'right' ? '#2b1640' : '#fff6e2'
+        g.fillStyle = st === 'right' || st === 'second' ? '#2b1640' : '#fff6e2'
         fitText(g, o, x + 146, y + 8, 536, 130, 50, 600, 'left')
         g.globalAlpha = 1
       })

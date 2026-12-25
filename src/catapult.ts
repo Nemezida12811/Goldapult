@@ -194,12 +194,12 @@ export class Catapult extends THREE.Group {
     return this.t >= 0
   }
 
-  setSign(text: string, count: number, state: 'idle' | 'wrong' | 'right') {
+  setSign(text: string, count: number, state: 'idle' | 'wrong' | 'right' | 'second') {
     const key = `${text}|${count}|${state}`
     if (key === this.signKey) return
     this.signKey = key
     const g = this.signCtx
-    g.fillStyle = state === 'wrong' ? '#3a3238' : state === 'right' ? '#ffe39a' : '#f4e6c8'
+    g.fillStyle = state === 'wrong' ? '#3a3238' : state === 'right' ? '#ffe39a' : state === 'second' ? '#d5e2f0' : '#f4e6c8'
     g.fillRect(0, 0, 640, 400)
     g.fillStyle = state === 'wrong' ? '#5a4d55' : OPTION_COLORS[this.index]
     g.fillRect(0, 0, 640, 118)
