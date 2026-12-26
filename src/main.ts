@@ -13,10 +13,10 @@ import {catName, guessLang, lang, localize, setLang, t, LANGS, type Lang} from '
 import {Input} from './input'
 import {clearMess, mess} from './mess'
 import {defaultQuestions, parseQuestions, rankedQuestions, type Question} from './questions'
-import {CUT_FIRST, CUT_STEP, CUT_TOTAL, KICK_PAUSE, MAX_PLAYERS, RAGE_TIME, REVEAL, STAND_UP, type EventKind, type Fx, type GameState, type Kick, type Mode, type Player} from './rules'
+import {CUT_FIRST, CUT_STEP, CUT_TOTAL, KICK_PAUSE, MAX_PLAYERS, RAGE_TIME, REVEAL, STAND_UP, TRAITOR_MIN, type EventKind, type Fx, type GameState, type Kick, type Mode, type Player, type Secret} from './rules'
 import {Session, type Pos} from './session'
 import {burning, windGust, fallTime, play, setVolume, sfx, sound, unlockAudio, type Clip, type Place, type Voice} from './sfx'
-import {BRAZIERS, BUTTON, EDGE_R, GRAVITY, PALMS, PERCH, SNOW_PILE, VAULT, WIND_END, freeFloor, windSpeed, throwSpeed, toLocal, toWorld, type P3} from './layout'
+import {BRAZIERS, BUTTON, EDGE_R, GRAVITY, PALMS, PERCH, SNOW_PILE, VAULT, perchX, WIND_END, freeFloor, windSpeed, throwSpeed, toLocal, toWorld, type P3} from './layout'
 import {Stage, type Quality} from './stage'
 import {PLAYER_COLORS} from './textures'
 
@@ -71,7 +71,13 @@ const laid = (s: GameState) => s.counts.reduce((a, b) => a + b, 0)
 const answering = () => state?.phase === 'about' && state.about?.id === session?.net.selfId
 const picking = () => state?.phase === 'pick' && state.pick?.id === session?.net.selfId
 const isAuthor = () => !!state?.author && state.author === session?.net.selfId && ['question', 'cut', 'result'].includes(state.phase)
-const frozen = () => answering() || picking() || isAuthor()
+/** Виключений або запізнілий гравець до кінця гри дивиться згори. */
+const isOut = () => !!myPlayer()?.out && !['lobby', 'end'].includes(state!.phase)
+const voting = () => state?.phase === 'vote' && !isOut()
+const watcher = () => isAuthor() || isOut()
+const frozen = () => answering() || picking() || voting() || watcher()
+let secret: Secret | null = null // моя роль у «Зраднику»
+let expelled = false // виключили саме мене, а не запізнився
 
 function pressButton() {
   if (atButton && !target && !frozen() && stun <= 0 && state?.phase === 'question') {
@@ -284,7 +290,7 @@ function updateEvents(dt: number, time: number) {
   }
   stage.arena.update(dt, time, snowHit)
   const age = performance.now() - wind.at
-  const windy = state?.event === 'wind' && age < WIND_END && !isAuthor()
+  const windy = state?.event === 'wind' && age < WIND_END && !watcher()
   stage.arena.blow(wind.a, state?.event === 'wind' && age < WIND_END ? 0.3 + 0.7 * Math.min(1, gust() / 3) : 0, dt)
   $('wind').hidden = !windy
   if (windy) {
@@ -297,7 +303,7 @@ function updateEvents(dt: number, time: number) {
     $('wind').classList.toggle('blowing', gust() > 0)
   }
   if (ambience && state?.event === 'gulls') ambience.move(heard(stage.arena.gullAt(0)))
-  stage.arena.showCloud(!!state?.author && ['question', 'cut', 'result'].includes(state.phase))
+  stage.arena.showCloud(!!state && (state.author ? ['question', 'cut', 'result'].includes(state.phase) : !['lobby', 'end'].includes(state.phase) && state.players.some(p => p.out)))
 }
 
 function pushOut(c: P3, r: number) {
@@ -322,20 +328,20 @@ function respawn(y: number) {
 
 function moveMe(dt: number) {
   input.read()
-  const author = isAuthor()
+  const author = watcher()
   if (author !== watching) {
     watching = author
     if (author) { input.yaw = 0; input.look = -0.5; snow = 0; charge = -1 }
     else respawn(3)
   }
   if (author) {
-    me.p.set(PERCH.x, PERCH.y, PERCH.z)
+    me.p.set(perchX(myPlayer()!), PERCH.y, PERCH.z)
     me.vy = stun = 0
     falling = false
     me.yaw = input.yaw + Math.PI
     return
   }
-  if (answering() || picking()) input.x = input.y = 0
+  if (answering() || picking() || voting()) input.x = input.y = 0
   const sin = Math.sin(input.yaw)
   const cos = Math.cos(input.yaw)
   const vx = input.x * cos - input.y * sin
@@ -491,6 +497,9 @@ function onState(s: GameState) {
   endsAt = performance.now() + s.left
   if (!session) return
 
+  if (s.phase === 'lobby') { secret = null; expelled = false }
+  if (s.verdict?.id && s.verdict.id === session.net.selfId) expelled = true
+
   const ids = new Set(s.players.map(p => p.id))
   for (const p of s.players) {
     let c = chars.get(p.id)
@@ -536,7 +545,7 @@ function onState(s: GameState) {
     }
     if (s.phase === 'question' && !s.event) {
       if (prev?.phase !== 'about' && prev?.phase !== 'pick') sfx.round()
-      say(isAuthor() ? t('watchThem') : s.mode === 'ranked' && s.round === 1 ? t('rankedHint') : s.cat ? `${catName(s.cat)} ${stars(s.level)}` : t('round', {n: s.round}), s.round === 1 && s.mode === 'ranked' ? 3600 : 1800)
+      if (s.mode !== 'traitor' || s.round > 1) say(isAuthor() ? t('watchThem') : s.mode === 'ranked' && s.round === 1 ? t('rankedHint') : s.cat ? `${catName(s.cat)} ${stars(s.level)}` : t('round', {n: s.round}), s.round === 1 && s.mode === 'ranked' ? 3600 : 1800)
     } else if (s.phase === 'question' && s.cat) say(`${catName(s.cat)} ${stars(s.level)}`, 1800)
     if (s.phase === 'lobby' || s.phase === 'end') clearMess()
     if (s.phase === 'cut') say(t('cutting'), 1800)
@@ -547,10 +556,24 @@ function onState(s: GameState) {
         chars.forEach(c => c.celebrate())
       } else sfx.lose()
     }
+    if (s.phase === 'verdict' && s.verdict) {
+      say(s.verdict.id ? t(s.verdict.traitor ? 'wasTraitor' : 'wasCrew', {name: s.verdict.name}) : t('nobodyOut'), 4600)
+      if (s.verdict.id) sfx[s.verdict.traitor ? 'win' : 'lose']()
+    }
+    if (s.phase === 'end' && s.winner && prev?.phase !== 'verdict' && prev?.phase !== 'result') sfx[s.winner === 'crew' ? 'win' : 'lose']()
     if (s.phase === 'end' || s.phase === 'lobby') input.unlock() // потрібен курсор для панелей
-    if (s.phase === 'end' && s.gold) chars.forEach(c => c.celebrate())
+    if (s.phase === 'end' && s.winner) chars.forEach((c, id) => { if (s.exposed.some(x => x.id === id) === (s.winner === 'traitors')) c.celebrate() })
+    else if (s.phase === 'end' && s.gold) chars.forEach(c => c.celebrate())
   }
   renderPanels()
+}
+
+/** Роль прийшла особисто від хоста. */
+function onRole(s: Secret) {
+  if (secret?.traitor !== s.traitor) {
+    say(t(s.traitor ? 'youTraitor' : 'youCrew'), 4000)
+  }
+  secret = s
 }
 
 const nameOf = (id?: string | null) => state?.players.find(p => p.id === id)?.name ?? t('player')
@@ -563,15 +586,16 @@ let choiceKey = ''
 function showChoice() {
   const a = answering() ? state!.about! : null
   const k = picking() ? state!.pick! : null
-  const key = a ? `${lang}${state!.round}${a.q}` : k ? `${lang}${state!.round}${k.cats}` : ''
+  const key = a ? `${lang}${state!.round}${a.q}` : k ? `${lang}${state!.round}${k.cats}` : voting() ? `${lang}${state!.round}${state!.players.map(p => `${p.id}${p.out}`)}` : ''
   if (key === choiceKey) return
   choiceKey = key
   $('choice').hidden = !key
   if (!key) {
-    if (['question', 'cut'].includes(state!.phase)) input.lock()
+    if (['question', 'cut', 'verdict'].includes(state!.phase)) input.lock()
     return
   }
   input.unlock()
+  if (voting()) return showVote()
   const own = a && localize(a.q, a.options, a.ref, true)
   $('choice-info').textContent = a ? t('aboutInfo') : t('pickInfo', {s: stars(state!.level)})
   $('choice-q').textContent = own ? own.q : t('pickTitle')
@@ -582,8 +606,23 @@ function showChoice() {
     return b
   }))
 }
+/** Голосування: усі, крім мене й тих, хто вибув. */
+function showVote() {
+  $('choice-q').textContent = t('voteTitle')
+  const add = (id: string | null, text: string) => {
+    const b = el('button', text) as HTMLButtonElement
+    b.type = 'button'
+    b.classList.toggle('wide', id === null)
+    b.onclick = () => {
+      $('choice-options').querySelectorAll('button').forEach(x => { x.classList.toggle('on', x === b); x.setAttribute('aria-pressed', String(x === b)) })
+      session?.act({t: 'vote', id})
+    }
+    return b
+  }
+  $('choice-options').replaceChildren(...state!.players.filter(p => !p.out && p.id !== session!.net.selfId).map(p => add(p.id, p.name)), add(null, t('abstain')))
+}
 addEventListener('keydown', e => {
-  const n = /^(?:Digit|Numpad)([1-4])$/.exec(e.code)
+  const n = /^(?:Digit|Numpad)([1-8])$/.exec(e.code)
   if (n && !$('choice').hidden && !e.repeat) $('choice-options').querySelectorAll('button')[+n[1] - 1]?.click()
 })
 
@@ -650,12 +689,18 @@ function boardView(): BoardView {
   if (!session) return {...blank, title: t('quiz'), text: t('title')}
   if (!state || state.phase === 'lobby') return {...blank, title: t('room'), text: t('soon')}
   if (state.phase === 'end') {
+    if (state.winner) return {...blank, title: t('gameOver'), text: t(state.winner === 'crew' ? 'crewWin' : 'traitorsWin')}
     return {...blank, title: t('gameOver'), text: state.gold ? t('teamHas', {n: state.gold, m: state.start}) : t('noneLeft')}
   }
   const left = secondsLeft()
   const title = [t('roundOf', {n: state.round, m: state.rounds}), state.cat && catName(state.cat), stars(state.level), state.event && t(state.event), state.paused && t('paused')].filter(Boolean).join(' · ')
   if (state.phase === 'about') return {...blank, title, timer: `${left}`, text: t('choosing', {name: nameOf(state.about?.id)})}
   if (state.phase === 'pick') return {title, timer: `${left}`, urgent: left <= 5, text: t('picking', {name: nameOf(state.pick?.id)}), options: pickOptions(), states: ['idle', 'idle', 'idle', 'idle']}
+  if (state.phase === 'vote') return {...blank, title, timer: `${left}`, urgent: left <= 3, text: t('voteBoard')}
+  if (state.phase === 'verdict') {
+    const v = state.verdict
+    return {...blank, title, text: v?.id ? t(v.traitor ? 'wasTraitor' : 'wasCrew', {name: v.name}) : t('nobodyOut')}
+  }
   const {q, options} = myQuestion()
   return {
     title,
@@ -684,6 +729,8 @@ function updateHud(now: number) {
   const left = secondsLeft()
   if (playing && left <= 10 && state.gold > laid(state) && now > sayUntil) say(t('hurry'), 2200)
 
+  if (voting()) $('choice-info').textContent = t('voteInfo', {n: left})
+
   // Питання дублюється вгорі, коли табло не видно
   stage.board.getWorldPosition(screenPos).project(stage.camera)
   const visible = screenPos.z < 1 && Math.abs(screenPos.x) < 0.75 && Math.abs(screenPos.y) < 0.95 && innerWidth > 760
@@ -699,20 +746,35 @@ function updateHud(now: number) {
   }
 
   if (isAuthor()) prompt.push(['', t('spectate')])
+  if (isOut()) prompt.push(['', t(expelled ? 'outInfo' : 'lateInfo')])
   const crush = state.event === 'crush' && !frozen() ? state.crush[session.net.selfId] : undefined
-  const key = JSON.stringify([prompt, state.event, crush, state.author, state.paused, state.question, playing && left, lang, state.gold, state.counts, state.players])
+  const key = JSON.stringify([prompt, state.event, crush, state.author, state.paused, state.question, playing && left, lang, state.gold, state.counts, state.players, state.voted, state.verdict, secret, state.phase])
   if (key === hudKey) return
   hudKey = key
   $('question').textContent = `${myQuestion().q}${playing ? ` · ${t('sec', {n: left})}` : ''}`
-  $('event').hidden = !state.event || state.phase === 'end'
-  if (state.event) $('event').replaceChildren(el('b', t(state.event)), el('span', crush ? t('yourCrush', {name: nameOf(crush)}) : t(`${state.event}Info`)))
+  const role = isOut() ? null : secret
+  $('event').hidden = (!state.event && !role) || state.phase === 'end'
+  const notes: HTMLElement[] = []
+  if (role) {
+    const title = el('b', t(role.traitor ? 'youTraitor' : 'youCrew'))
+    title.classList.toggle('bad', role.traitor)
+    notes.push(title)
+    if (role.traitor && role.safe && role.round === state.round && playing) notes.push(el('span', t('traitorKnows', {a: 'ABCD'[role.safe[0]], b: 'ABCD'[role.safe[1]]})))
+    notes.push(el('span', role.traitor ? t('traitorGoal') : t('crewGoal', {n: state.traitorCount})))
+    if (role.mates.length) notes.push(el('span', t('traitorMates', {x: role.mates.join(', ')})))
+  }
+  if (state.event) notes.push(el('b', t(state.event)), el('span', crush ? t('yourCrush', {name: nameOf(crush)}) : t(`${state.event}Info`)))
+  $('event').replaceChildren(...notes)
   $('g-total').textContent = `${state.gold}`
   $('g-carry').textContent = `${p?.carry ?? 0}`
   $('g-bets').textContent = `${laid(state)}`
   $('prompt').replaceChildren(...prompt.flatMap(([k, text]) => (k && !document.body.classList.contains('touch') ? [el('kbd', k), text] : [text])))
   $('players').replaceChildren(...state.players.map(x => {
     const li = el('li')
-    li.append(dot(x), el('span', x.name), el('em', x.id === state!.author ? t('author') : x.ready ? t('ready') : ''), el('b', x.carry ? `${x.carry}` : ''))
+    const votes = state!.verdict?.tally[x.id]
+    const mark = votes ? t('votesFor', {n: votes}) : x.out ? t('outMark') : x.id === state!.author ? t('author') : state!.voted.includes(x.id) ? t('votedMark') : x.ready ? t('ready') : ''
+    li.classList.toggle('out', x.out)
+    li.append(dot(x), el('span', x.name), el('em', mark), el('b', x.carry ? `${x.carry}` : ''))
     return li
   }))
 }
@@ -735,6 +797,11 @@ function renderPanels() {
   $('host').hidden = !host
   $('wait').hidden = host
   $('about-needs').hidden = state.players.length > 1 || $<HTMLSelectElement>('abouts').value === '0'
+  const lonely = modeSelect.value === 'traitor' && state.players.length < TRAITOR_MIN
+  $('traitor-needs').hidden = !lonely
+  $<HTMLButtonElement>('start').disabled = lonely && !$<HTMLInputElement>('tester-on').checked
+  $('t-role').hidden = state.mode !== 'traitor'
+  document.body.classList.toggle('hunt', state.mode === 'traitor') // картка ролі вища за картку івенту
   $('count').textContent = t('count', {n: state.players.length, m: MAX_PLAYERS})
   $('tester').hidden = !host || !state.tester || state.phase === 'lobby' || state.phase === 'end'
   $('t-pause').textContent = t(state.paused ? 'resume' : 'pause')
@@ -743,6 +810,11 @@ function renderPanels() {
   $('again').hidden = !host
   $('again-wait').hidden = host
   if (state.phase === 'end') {
+    $('winner').hidden = !state.winner
+    if (state.winner) {
+      $('winner').querySelector('b')!.textContent = t(state.winner === 'crew' ? 'crewWin' : 'traitorsWin')
+      $('winner').querySelector('p')!.textContent = t('traitorsWere', {x: state.exposed.map(x => x.name).join(', ')})
+    }
     $('saved').textContent = `${state.gold}`
     $('of').textContent = t('endStats', {m: state.start, r: state.round})
   }
@@ -795,6 +867,7 @@ async function enter(mode: 'host' | 'guest' | 'solo', code = '') {
       fall: onFall,
       fx: onFx,
       snow: (from, b) => stage.arena.addBall(from, b),
+      role: onRole,
       gone: removeChar,
       hostLost: () => say(t('hostLost'), 60000),
       full: () => leave(t('full')),
@@ -883,7 +956,7 @@ $('start').onclick = () => {
   input.lock()
   const own = readCustom()
   const mode = $<HTMLSelectElement>('mode').value as Mode
-  session?.start(mode === 'ranked' ? rankedQuestions : own.length ? own : defaultQuestions, {
+  session?.start(mode !== 'classic' ? rankedQuestions : own.length ? own : defaultQuestions, {
     mode,
     tester: $<HTMLInputElement>('tester-on').checked,
     rounds: +$<HTMLSelectElement>('rounds').value,
@@ -892,14 +965,40 @@ $('start').onclick = () => {
     aboutEvery: +$<HTMLSelectElement>('abouts').value,
     seconds: +$<HTMLSelectElement>('seconds').value,
     button: $<HTMLSelectElement>('button').value as 'all' | 'any',
-  })
+  }, t('bot'))
 }
 const modeSelect = $<HTMLSelectElement>('mode')
+/** Початкові налаштування режимів. Зміни хоста лишаються у своєму режимі. */
+const presets: Record<string, Record<string, string>> = {
+  classic: {rounds: '12', gold: '20', seconds: '90'},
+  ranked: {rounds: '8', gold: '30', seconds: '60'},
+  traitor: {rounds: '5', gold: '30', seconds: '60'},
+}
+let shownMode = ''
+function showPreset() {
+  if (shownMode === modeSelect.value) return // змінилася лише мова
+  const old = presets[shownMode]
+  shownMode = modeSelect.value
+  for (const [id, v] of Object.entries(presets[shownMode])) {
+    const s = $<HTMLSelectElement>(id)
+    if (old) old[id] = s.value
+    s.value = v
+  }
+}
+$('mode-more').onclick = () => {
+  const open = $('mode-settings').hidden
+  $('mode-settings').hidden = !open
+  $('mode-more').setAttribute('aria-expanded', String(open))
+}
 modeSelect.onchange = () => {
+  showPreset()
   $('mode-info').textContent = t(`${modeSelect.value as Mode}Info`)
-  $('custom-box').hidden = $('extras').hidden = modeSelect.value === 'ranked' // у «Ймовірності» цього нема
+  $('custom-box').hidden = $('extras').hidden = modeSelect.value !== 'classic' // в інших режимах цього нема
+  renderPanels()
 }
 modeSelect.onchange(new Event('change'))
+
+$('tester-on').addEventListener('change', renderPanels)
 
 // Частоту хост зазвичай лишає тією самою, тож пам'ятаємо її
 for (const id of ['events', 'abouts']) {

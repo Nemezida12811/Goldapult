@@ -2,7 +2,7 @@ import {describe, expect, it} from 'vitest'
 import {PLATE, VAULT, WIND_WARN, windSpeed, toLocal, toWorld} from './layout'
 import {CARRY_MAX, GoldSim} from './physics'
 import {ukBank, aboutQuestions, defaultQuestions, parseQuestions, rankedQuestions, shuffleOptions} from './questions'
-import {CUT_TOTAL, Game, PICK_TIME, RESULT_TIME, levelOf, type Fx, type Kick, type Mode} from './rules'
+import {CUT_TOTAL, Game, PICK_TIME, RESULT_TIME, VERDICT_TIME, VOTE_TIME, levelOf, traitorsFor, type Fx, type Kick, type Mode} from './rules'
 import {shiftPitch} from './sfx'
 import {ui} from './lang/ui'
 import {banks, guessLang} from './i18n'
@@ -16,7 +16,7 @@ async function setup(names = ['a', 'b'], button: 'all' | 'any' = 'all', gold = 3
   const sim = await GoldSim.create()
   const g = new Game(sim, () => t)
   names.forEach(n => { g.join(n, n); sim.setPlayer(n, {x: 0, y: 0, z: 9}) })
-  g.start(mode === 'ranked' ? rankedQuestions : withCats ? defaultQuestions : plain, {mode, tester: true, rounds, seconds: 60, gold, button, eventEvery, aboutEvery})
+  g.start(mode !== 'classic' ? rankedQuestions : withCats ? defaultQuestions : plain, {mode, tester: true, rounds, seconds: 60, gold, button, eventEvery, aboutEvery})
   const pass = (ms: number) => {
     for (let i = 0; i < ms; i += 50) { t += 50; sim.step(0.05); g.tick() }
   }
@@ -225,8 +225,8 @@ describe('питання', () => {
 })
 
 describe('режим «Ймовірність»', () => {
-  it('перше місце дає +10% (мінімум один), друге лишається, решта летить', async () => {
-    for (const [n, bonus] of [[4, 1], [1, 1]]) {
+  it('перше й друге місця лишаються, решта летить, розкладене золото бонусу не дає', async () => {
+    for (const [n, bonus] of [[4, 0], [1, 0]]) {
       const {g, sim, pass, lay} = await setup(['a', 'b'], 'all', 30, 'ranked')
       for (let c = 0; c < 4; c++) lay(c, n)
       g.test('cut')
@@ -238,6 +238,20 @@ describe('режим «Ймовірність»', () => {
       expect(g.phase).toBe('result')
       expect(g.snapshot().bonus).toBe(bonus)
       expect(sim.total()).toBe(n * 2 + bonus)
+    }
+  })
+  it('бонус дає лише золото, покладене тільки на перше місце', async () => {
+    // скільки лежить на першому, на другому й на неправильній
+    for (const [a, b, c, bonus] of [[4, 0, 0, 1], [1, 0, 0, 1], [4, 1, 0, 0], [4, 0, 1, 0]]) {
+      const {g, sim, pass, lay} = await setup(['a', 'b'], 'all', 30, 'ranked')
+      const {correct, second} = g['current']!
+      lay(correct, a)
+      if (b) lay(second!, b)
+      if (c) lay([0, 1, 2, 3].find(i => i !== correct && i !== second)!, c)
+      g.test('cut')
+      pass(CUT_TOTAL)
+      expect(g.snapshot().bonus).toBe(bonus)
+      expect(sim.total()).toBe(a + b + bonus)
     }
   })
   it('без золота на першому місці бонусу нема', async () => {
@@ -254,6 +268,99 @@ describe('режим «Ймовірність»', () => {
     pass(3000)
     expect(sim.total()).toBe(150)
     for (const o of sim['ingots'].values()) expect(o.body.translation().y).toBeLessThan(2.4)
+  })
+})
+
+describe('режим «Зрадник»', () => {
+  const five = ['a', 'b', 'c', 'd', 'e']
+  const hunt = async (names = five, rounds = 5) => {
+    const r = await setup(names, 'all', 30, 'traitor', rounds)
+    const bad = names.filter(n => r.g.secret(n)!.traitor)
+    /** Дограти раунд: a злитків на правильній катапульті. */
+    const round = (a: number) => { if (a) r.lay(r.g['current']!.correct, a); r.g.test('cut'); r.pass(CUT_TOTAL + 50); r.pass(RESULT_TIME) }
+    const vote = (v: Record<string, string | null>) => { for (const [who, id] of Object.entries(v)) r.g.action(who, {t: 'vote', id}); r.pass(VOTE_TIME) }
+    return {...r, bad, good: names.filter(n => !bad.includes(n)), round, vote}
+  }
+  it('чверть гравців, щонайменше один', async () => {
+    expect([3, 4, 5, 6, 7, 8].map(traitorsFor)).toEqual([1, 1, 1, 1, 1, 2])
+    expect((await hunt(['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'])).bad).toHaveLength(2)
+    const few = await setup(['a', 'b'], 'all', 30, 'traitor')
+    expect(few.g.phase).toBe('lobby')
+  })
+  it('відповідь знає лише зрадник, у спільному стані її нема', async () => {
+    const {g, bad, good} = await hunt()
+    const q = g['current']!
+    expect(q.level).toBe(3)
+    expect(g.secret(bad[0])!.safe).toEqual([q.correct, q.second])
+    for (const id of good) expect(g.secret(id)).toMatchObject({traitor: false, mates: [], safe: null})
+    const s = g.snapshot()
+    expect(s).toMatchObject({correct: null, second: null, exposed: []})
+  })
+  it('бонусу +10% нема', async () => {
+    const {g, sim, round} = await hunt()
+    round(4)
+    expect(g.snapshot().bonus).toBe(0)
+    expect(sim.total()).toBe(4)
+  })
+  it('двоє зрадників знають одне одного', async () => {
+    const {g, bad} = await hunt(['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'])
+    expect(g.secret(bad[0])!.mates).toEqual([bad[1]])
+  })
+  it('зрадника виключено — перемогли чесні', async () => {
+    const {g, bad, good, round, vote, pass} = await hunt()
+    round(4)
+    expect(g.phase).toBe('vote')
+    vote({[good[0]]: bad[0], [good[1]]: bad[0], [good[2]]: bad[0], [bad[0]]: good[0], [good[3]]: null})
+    expect(g.snapshot().verdict).toMatchObject({id: bad[0], traitor: true, skip: 1})
+    pass(VERDICT_TIME)
+    expect(g.snapshot()).toMatchObject({phase: 'end', winner: 'crew', exposed: [{id: bad[0], name: bad[0]}]})
+  })
+  it('чесного виключено — гра триває без нього', async () => {
+    const {g, bad, good, round, vote, pass} = await hunt()
+    round(4)
+    vote({[good[1]]: good[0], [good[2]]: good[0], [bad[0]]: good[0]})
+    expect(g.snapshot().verdict).toMatchObject({id: good[0], traitor: false})
+    pass(VERDICT_TIME)
+    expect(g.snapshot()).toMatchObject({phase: 'question', round: 2})
+    g.action(good[0], {t: 'press'})
+    expect(g.players.get(good[0])!.ready).toBe(false)
+    for (const id of [...good.slice(1), ...bad]) g.action(id, {t: 'press'})
+    expect(g.phase).toBe('cut') // вибулого не чекають
+  })
+  it('нічия, перевага тих, хто утримався, і хибні голоси нікого не виключають', async () => {
+    const {g, bad: [t], good: [a, b, c, d], round, vote, pass} = await hunt()
+    round(4)
+    vote({[a]: t, [b]: t, [c]: a, [d]: a, [t]: null})
+    expect(g.snapshot().verdict!.id).toBeNull()
+    pass(VERDICT_TIME)
+    round(3)
+    vote({[a]: t, [b]: t}) // троє промовчали
+    expect(g.snapshot().verdict).toMatchObject({id: null, skip: 3})
+    pass(VERDICT_TIME)
+    round(2)
+    vote({[a]: a, [b]: 'нема', [c]: null, [d]: t})
+    expect(g.snapshot().verdict!.id).toBeNull()
+  })
+  it('золота не стало — перемогли зрадники, лишилося після п’яти раундів — чесні', async () => {
+    const lost = await hunt()
+    lost.round(0)
+    expect(lost.g.snapshot()).toMatchObject({phase: 'end', winner: 'traitors'})
+    const kept = await hunt()
+    for (let i = 1; i <= 5; i++) {
+      kept.round(4)
+      if (i < 5) { expect(kept.g.phase).toBe('vote'); kept.pass(VOTE_TIME + VERDICT_TIME) }
+    }
+    expect(kept.g.snapshot()).toMatchObject({phase: 'end', winner: 'crew', round: 5})
+  })
+  it('вихід зрадника завершує гру, а новий гравець лише дивиться', async () => {
+    const {g, bad} = await hunt()
+    g.join('z', 'z')
+    expect(g.players.get('z')!.out).toBe(true)
+    expect(g.secret('z')).toBeNull()
+    g.leave(bad[0])
+    expect(g.snapshot()).toMatchObject({phase: 'end', winner: 'crew'})
+    g.toLobby()
+    expect(g.players.get('z')!.out).toBe(false)
   })
 })
 

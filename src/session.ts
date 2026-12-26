@@ -1,8 +1,9 @@
 import {Bot} from './bots'
 import {connect, offline, type MsgType, type Net} from './net'
+import {perchX} from './layout'
 import type {GoldPacket, GoldSim} from './physics'
 import type {Question} from './questions'
-import {Game, type Action, type Fx, type GameState, type Kick, type Settings, type TestNote} from './rules'
+import {Game, type Action, type Fx, type GameState, type Kick, type Secret, type Settings, type TestNote} from './rules'
 
 export type Pos = [number, number, number, number] // x, y, z, поворот
 
@@ -15,6 +16,8 @@ interface Events {
   fx(f: Fx): void
   /** Кинута сніжка: x,y,z і швидкість. */
   snow(from: string, b: number[]): void
+  /** Моя таємна роль у режимі «Зрадник». */
+  role(s: Secret): void
   gone(id: string): void
   hostLost(): void
   full(): void
@@ -38,7 +41,8 @@ export class Session {
   private gotState = false
   private bots = new Map<string, Bot>()
   private botNo = 0
-  private spectator: string | null = null
+  private spectators = new Map<string, number>() // хто дивиться згори і де стоїть
+  private told = new Map<string, string>() // які ролі вже надіслано
   private peels: number[] = []
 
   private constructor(private name: string, private on: Events) {}
@@ -84,30 +88,37 @@ export class Session {
     if (this.game) this.game.action(this.net.selfId, a)
     else if (this.hostId) this.net.send('act', a, this.hostId)
   }
-  start(q: Question[], s: Settings) { this.game?.start(q, s) }
+  start(q: Question[], s: Settings, botName = 'Bot') {
+    if (!this.game) return
+    this.told.clear()
+    // Самому зрадника не перевірити, тож у режимі тестера вільні місця займають боти
+    if (s.mode === 'traitor' && s.tester) while (this.game.players.size < 4) this.addBot(botName)
+    this.game.start(q, s)
+  }
+  private addBot(name: string) {
+    const id = `bot-${++this.botNo}`
+    if (!this.game!.join(id, `${name} ${this.botNo}`, true)) return false
+    this.bots.set(id, new Bot(id, this.bots.size))
+    return true
+  }
   toLobby() { this.game?.toLobby() }
   /** Панель тестера: команди правил плюс боти. */
   test(cmd: string, botName = 'Bot'): TestNote | null {
     const g = this.game
     if (!g) return null
-    if (cmd === 'bot') {
-      const id = `bot-${++this.botNo}`
-      if (!g.join(id, `${botName} ${this.botNo}`, true)) return 'tFull'
-      this.bots.set(id, new Bot(id, this.bots.size))
-      return null
-    }
+    if (cmd === 'bot') return this.addBot(botName) ? null : 'tFull'
     if (cmd === 'nobots') {
       for (const id of this.bots.keys()) { g.leave(id); this.on.gone(id) }
       this.bots.clear()
       return null
     }
-    return g.test(cmd)
+    return g.test(cmd, this.net.selfId)
   }
   sendSnow(b: number[]) { this.net.send('snow', b.map(v => Math.round(v * 100) / 100)) }
   private runBots(dt: number) {
-    const humans = [...this.game!.players.values()].filter(p => !p.bot && p.id !== this.spectator).map(p => this.sim!.where(p.id)).filter(p => !!p)
+    const humans = [...this.game!.players.values()].filter(p => !p.bot && !this.spectators.has(p.id)).map(p => this.sim!.where(p.id)).filter(p => !!p)
     for (const [id, b] of this.bots) {
-      const ball = b.update(Math.min(dt, 0.1), this.game!, this.peels, humans, this.spectator === id)
+      const ball = b.update(Math.min(dt, 0.1), this.game!, this.peels, humans, this.spectators.get(id) ?? null)
       const pos: Pos = [b.p.x, b.p.y, b.p.z, b.yaw]
       this.net.send('bot', [id, ...pos.map(v => Math.round(v * 100) / 100)])
       this.on.pos(id, pos)
@@ -158,13 +169,27 @@ export class Session {
       this.game.dirty = false
       this.lastState = now
       const s = this.game.snapshot()
-      this.spectator = s.author
+      const playing = s.phase !== 'lobby' && s.phase !== 'end'
+      this.spectators = new Map(playing ? s.players.filter(p => p.out || p.id === s.author).map(p => [p.id, perchX(p)]) : [])
+      this.tellRoles()
       this.peels = s.peels
       this.net.send('state', s)
       this.on.state(s)
     } else if (!this.gotState && now - this.lastHello > 2000) {
       this.lastHello = now
       this.net.send('hello', this.name)
+    }
+  }
+
+  /** Роль і відповідь отримує лише той, кого вони стосуються. */
+  private tellRoles() {
+    for (const p of this.game!.players.values()) {
+      const secret = p.bot ? null : this.game!.secret(p.id)
+      const key = JSON.stringify(secret)
+      if (!secret || this.told.get(p.id) === key) continue
+      this.told.set(p.id, key)
+      if (p.id === this.net.selfId) this.on.role(secret)
+      else this.net.send('role', secret, p.id)
     }
   }
 
@@ -197,6 +222,7 @@ export class Session {
     else if (type === 'kick' && from === this.hostId && Number.isFinite(data?.x) && Number.isFinite(data?.z)) this.on.kick(data as Kick)
     else if (type === 'fx' && from === this.hostId && data?.t) this.on.fx(data as Fx)
     else if (type === 'bot' && from === this.hostId && Array.isArray(data) && data.length === 5 && data.slice(1).every(Number.isFinite)) this.on.pos(`${data[0]}`, data.slice(1) as Pos)
+    else if (type === 'role' && from === this.hostId && Array.isArray(data?.mates)) this.on.role(data as Secret)
     else if (type === 'full') this.on.full()
   }
 }

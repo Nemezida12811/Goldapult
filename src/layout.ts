@@ -44,6 +44,8 @@ export const throwSpeed = (k: number) => 3.2 + 9.3 * Math.min(1, Math.max(0, k))
 
 /** Хмарка, з якої автор питання спостерігає за раундом. */
 export const PERCH: P3 = {x: 0, y: 9.5, z: 12}
+/** Кілька глядачів стоять поруч, автор питання посередині. */
+export const perchX = (p: {out: boolean; color: number}) => (p.out ? (p.color - 3.5) * 0.75 : 0)
 export const PALMS: P3[] = [{x: 0, y: 0, z: -13.6}, {x: 11.6, y: 0, z: 7.4}, {x: -11.6, y: 0, z: 7.4}]
 export const PALM_H = 4.6
 export const SNOW_PILE: P3 = {x: -7.2, y: 0, z: 3.4}

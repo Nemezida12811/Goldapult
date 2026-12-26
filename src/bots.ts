@@ -27,9 +27,9 @@ export class Bot {
     this.p.y = Math.max(this.p.y, 0.02)
   }
   /** Повертає сніжку [x,y,z,vx,vy,vz], якщо бот її кинув. */
-  update(dt: number, game: Game, peels: number[], others: P3[], spectator: boolean): number[] | null {
-    if (spectator) {
-      this.p = {...PERCH}
+  update(dt: number, game: Game, peels: number[], others: P3[], spectator: number | null): number[] | null {
+    if (spectator !== null) {
+      this.p = {...PERCH, x: spectator}
       this.goal = {x: 0, y: 0, z: 9}
       return null
     }
